@@ -34,9 +34,16 @@ TemplateFlow 2.0 file names: the client reads the v2 skeleton and resolves old n
   refusing a fetch no longer makes ``update()`` fail.
 * FIX: In DataLad mode, ``templateflow wipe`` no longer asks for confirmation, nor
   reports the home as wiped out: it deletes nothing there.
+* DOC: The README and the documentation have a quickstart, a settings section (each
+  ``TemplateFlowClient`` argument with its environment variable, its default and the
+  default client's value), and CLI pages that describe the commands as they behave.
+  ``autoupdate`` (``TEMPLATEFLOW_AUTOUPDATE``) is documented as having no effect, as
+  in earlier releases.
 * MAINT: A compatibility matrix (``tests/compat``, workflow *Compatibility*) runs the
   released clients and this one against an Archive before and after a renames table,
   in S3 and DataLad homes. It replays a proposed table before it is merged.
+* MAINT: The documentation builds on CircleCI again: Python 3.13, the ``doc`` extra
+  instead of a conda environment, and pandoc for the notebooks.
 
 25.1.2 (March 11, 2026)
 =======================
