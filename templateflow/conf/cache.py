@@ -20,6 +20,13 @@
 #
 #     https://www.nipreps.org/community/licensing/
 #
+"""The cache of a TemplateFlow home folder.
+
+:class:`CacheConfig` says where the home folder is and how it is filled;
+:class:`TemplateFlowCache` installs, updates and wipes it, through :class:`S3Manager` or,
+when DataLad is enabled, :class:`DataladManager`.
+"""
+
 from __future__ import annotations
 
 import re

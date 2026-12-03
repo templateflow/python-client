@@ -1,4 +1,11 @@
-"""Configuration and settings."""
+"""Configuration and settings.
+
+``templateflow.conf`` holds the global cache that :mod:`templateflow.api` uses, and the
+module-level helpers that act on it: :func:`setup_home`, ``update()`` and ``wipe()``.
+The cache itself is a :class:`~templateflow.conf.cache.TemplateFlowCache`, configured by a
+:class:`~templateflow.conf.cache.CacheConfig`; create one of these to manage another home
+folder, and keep the module-level helpers for the global cache.
+"""
 
 from functools import wraps
 from warnings import warn
