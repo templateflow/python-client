@@ -1,0 +1,402 @@
+"""Released clients and the client under test, before and after a renames table.
+
+See README.md. Each client runs in its own environment (``uv``), against a local
+stand-in for S3 and the skeleton URLs (``server.py``) that serves a fixture Archive
+(``archive.py``).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import archive
+import pytest
+from datalad_archive import TEXT, DataladArchive
+from server import Server
+
+HERE = Path(__file__).parent
+REPO = HERE.parent.parent
+#: Released clients in the SPEC 0 window (two years), and the working tree
+CLIENTS = os.getenv('TEMPLATEFLOW_COMPAT_CLIENTS', '25.0.4 25.1.2 branch').split()
+RELEASED = [c for c in CLIENTS if c != 'branch']
+PYTHON = os.getenv('TEMPLATEFLOW_COMPAT_PYTHON', '3.13')
+
+
+class Break(Exception):
+    """A released client lost a file it found before: the expected failure of a test."""
+
+
+@pytest.fixture(scope='session')
+def builder() -> Path:
+    """``build-skeletons.py`` from a templateflow/templateflow checkout."""
+    scripts = os.getenv('TEMPLATEFLOW_ARCHIVE_SCRIPTS')
+    if not scripts or not (Path(scripts) / 'build-skeletons.py').is_file():
+        pytest.skip('set TEMPLATEFLOW_ARCHIVE_SCRIPTS to templateflow/.github/scripts')
+    return Path(scripts) / 'build-skeletons.py'
+
+
+@pytest.fixture(scope='session')
+def fixture(tmp_path_factory, builder) -> archive.Fixture:
+    """The Archive before and after the sample table, or the table to replay
+    (``TEMPLATEFLOW_COMPAT_RENAMES``; a template's fragment with
+    ``TEMPLATEFLOW_COMPAT_TEMPLATE``)."""
+    table = Path(os.getenv('TEMPLATEFLOW_COMPAT_RENAMES') or HERE / 'sample-renames.tsv')
+    rows = archive.read_rows(table.read_text(), os.getenv('TEMPLATEFLOW_COMPAT_TEMPLATE'))
+    conf = REPO / 'templateflow' / 'conf'
+    return archive.build(
+        tmp_path_factory.mktemp('archive'),
+        conf / 'templateflow-skel-v2.zip',
+        conf / 'templateflow-skel.zip',
+        rows,
+        builder,
+    )
+
+
+@pytest.fixture(scope='session')
+def server():
+    with Server() as running:
+        yield running
+
+
+@pytest.fixture(scope='session')
+def environments(tmp_path_factory):
+    """One environment per client (and DataLad), made on first use."""
+    made: dict[tuple[str, bool], Path] = {}
+    root = tmp_path_factory.mktemp('envs')
+    uv = shutil.which('uv')
+    if uv is None:
+        pytest.skip('the compat matrix makes its environments with uv')
+
+    def make(client: str, datalad: bool = False) -> Path:
+        if (client, datalad) not in made:
+            venv = root / (f'{client}-datalad' if datalad else client)
+            subprocess.run([uv, 'venv', '-q', '--python', PYTHON, str(venv)], check=True)
+            target = str(REPO) if client == 'branch' else f'templateflow=={client}'
+            subprocess.run(
+                [uv, 'pip', 'install', '-q', '--python', str(venv / 'bin' / 'python'), target]
+                + (['datalad', 'git-annex'] if datalad else []),
+                check=True,
+            )
+            made[client, datalad] = venv / 'bin' / 'python'
+        return made[client, datalad]
+
+    return make
+
+
+class Client:
+    """A client version, its environment, and a home folder.
+
+    With ``gitconfig``, the home is a DataLad home cloned through that configuration.
+    """
+
+    def __init__(self, name, python: Path, server: Server, home: Path, gitconfig=None):
+        self.name, self.python, self.server, self.home = name, python, server, home
+        self.gitconfig = gitconfig
+
+    def run(self, *ops: dict) -> list:
+        # Nothing inherited may point a client at a real home or at the network
+        inherited = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(('TEMPLATEFLOW_', 'PYTHON')) and k != 'VIRTUAL_ENV'
+        }
+        env = {
+            **inherited,
+            **archive.GIT_ENV,
+            'TEMPLATEFLOW_HOME': str(self.home),
+            'TEMPLATEFLOW_USE_DATALAD': 'on' if self.gitconfig else 'off',
+            'TEMPLATEFLOW_COMPAT_SERVER': self.server.url,
+            'PYTHONPATH': str(HERE / 'runtime'),
+        }
+        if self.gitconfig:
+            env['GIT_CONFIG_GLOBAL'] = str(self.gitconfig)
+            env['PATH'] = f'{self.python.parent}{os.pathsep}{env["PATH"]}'  # git-annex
+        assert env['TEMPLATEFLOW_HOME'] == str(self.home)
+        self.home.parent.mkdir(parents=True, exist_ok=True)
+        (self.home.parent / '.templateflow-compat').touch()
+        proc = subprocess.run(
+            [str(self.python), str(HERE / 'runtime' / 'scenario.py'), json.dumps(list(ops))],
+            env=env,
+            capture_output=True,
+            text=True,
+            cwd=self.home.parent,
+        )
+        if proc.returncode:
+            raise RuntimeError(f'{self.name}: scenario failed\n{proc.stderr[-3000:]}')
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    def get(self, *paths: str) -> dict[str, dict]:
+        return dict(zip(paths, self.run(*({'op': 'get', 'path': p} for p in paths)), strict=True))
+
+    def update(self, **kwargs) -> bool:
+        return self.run({'op': 'update', **kwargs})[0]['updated']
+
+    def files(self) -> dict[str, int]:
+        return self.run({'op': 'files'})[0]
+
+
+@pytest.fixture
+def client_for(tmp_path, environments, server):
+    def make(name: str, home: Path | None = None, datalad: DataladArchive | None = None):
+        python = environments(name, datalad=datalad is not None)
+        config = datalad.gitconfig(tmp_path / f'gitconfig-{name}') if datalad else None
+        return Client(name, python, server, home or tmp_path / 'home', config)
+
+    return make
+
+
+def entities_change(old: str, new: str) -> bool:
+    """Whether a query naming ``old`` misses ``new`` (the rename changed entities)."""
+    from templateflow.conf.renames import path_entities
+
+    return path_entities(old) != path_entities(new)
+
+
+def renamed(fixture, client=None):
+    """Rows of renamed files; with ``client``, those whose old name it knows."""
+    rows = [(o, n) for o, n in fixture.rows if n not in archive.KEYWORDS]
+    return _known(rows, client)
+
+
+def removed(fixture, client=None):
+    return _known([(o, n) for o, n in fixture.rows if n == 'n/a'], client)
+
+
+def purged(fixture, client=None):
+    return _known([(o, n) for o, n in fixture.rows if n == 'purge'], client)
+
+
+def _known(rows, client):
+    if client is None:
+        return rows
+    bundled = set(client.run({'op': 'bundled'})[0])
+    return [(o, n) for o, n in rows if o in bundled]
+
+
+def need(rows, what: str):
+    """Skip a test the table does not exercise (a replayed table may lack a kind)."""
+    if not rows:
+        pytest.skip(f'the renames table has no {what}')
+    return rows
+
+
+def missed(result: dict) -> bool:
+    """The client got no file. 25.0 and older save the S3 error body as the file and
+    return it; that file stays broken, since only empty files are downloaded again."""
+    return bool(result['error']) or any(c and 'NoSuchKey' in c for c in result['contents'])
+
+
+def assert_found(result: dict, path: str, expected: bytes):
+    assert result['error'] is None, result
+    assert result['single'], result
+    assert result['paths'] == [path], result
+    assert result['contents'][0] == expected.decode(), result
+
+
+# Pinned clients: no update, the bundled skeleton ######################################
+
+
+@pytest.mark.parametrize('name', CLIENTS)
+def test_pinned(fixture, server, client_for, name):
+    """A client that never updates still downloads every file by its old name."""
+    server.serve(fixture.states['after'])
+    client = client_for(name)
+    rows = need(renamed(fixture, client) + removed(fixture, client), f'names {name} knows')
+    found = client.get(*(old for old, _ in rows))
+    for old, _ in rows:
+        assert_found(found[old], old, fixture.content('before', old))
+    for old, result in client.get(*(o for o, _ in purged(fixture, client))).items():
+        assert missed(result), f'{old} is purged, yet {name} downloaded it'
+
+
+@pytest.mark.parametrize('name', CLIENTS)
+def test_pinned_control_no_copies(fixture, server, client_for, name):
+    """Negative control: without the old S3 keys, pinned clients fail."""
+    server.serve(fixture.states['no-copies'])
+    client = client_for(name)
+    rows = need(renamed(fixture, client), f'renames {name} knows')
+    found = client.get(*(old for old, _ in rows))
+    assert all(missed(found[old]) for old, _ in rows), found
+
+
+# Clients that update ##################################################################
+
+
+@pytest.mark.parametrize('name', RELEASED)
+def test_released_update(fixture, server, client_for, name):
+    """After ``update()``, released clients find one file per old name."""
+    server.serve(fixture.states['after'])
+    client = client_for(name)
+    rows = need(renamed(fixture, client) + removed(fixture, client), f'names {name} knows')
+    client.files()  # Create the home from the bundled skeleton
+    client.update()
+    found = client.get(*(old for old, _ in rows))
+    for old, _ in rows:
+        assert_found(found[old], old, fixture.content('before', old))
+
+
+@pytest.mark.parametrize('name', RELEASED)
+def test_released_update_control_v2_at_legacy_url(fixture, server, client_for, name):
+    """Negative control: the v2 skeleton at the legacy URL gives released clients two
+    files for renames that keep the entities (``res-01`` to ``res-1``, reordering)."""
+    server.serve(fixture.states['v2-as-legacy'])
+    client = client_for(name)
+    rows = [(o, n) for o, n in renamed(fixture, client) if not entities_change(o, n)]
+    need(rows, 'renames that keep the entities')
+    client.files()
+    client.update()
+    found = client.get(*(old for old, _ in rows))
+    assert all(not found[old]['single'] for old, _ in rows), found
+
+
+def test_branch_update(fixture, server, client_for):
+    """The client under test follows the renames, and warns on old queries."""
+    server.serve(fixture.states['after'])
+    client = client_for('branch')
+    client.files()
+    assert client.update()
+    rows = need(renamed(fixture), 'renames')
+    found = client.get(*(old for old, _ in rows), *(new for _, new in rows))
+    for old, new in rows:
+        assert_found(found[old], new, fixture.content('before', old))
+        assert bool(found[old]['warnings']) is entities_change(old, new), found[old]
+        assert_found(found[new], new, fixture.content('before', old))
+        assert not found[new]['warnings']
+    for old, _ in removed(fixture):
+        result = client.get(old)[old]
+        assert_found(result, old, fixture.content('before', old))
+        assert any('removed from the Archive' in w for w in result['warnings'])
+
+
+# Shared homes #########################################################################
+
+
+@pytest.mark.parametrize('name', RELEASED)
+def test_shared_home(fixture, server, client_for, name, tmp_path):
+    """A home of a released client, used and migrated by the client under test."""
+    home = tmp_path / 'home'
+    released, branch = client_for(name, home), client_for('branch', home)
+    rows = need(renamed(fixture, released), f'renames {name} knows')
+
+    # Before the table: the released client downloads files by their old names
+    server.serve(fixture.states['before'])
+    found = released.get(*(old for old, _ in rows))
+    for old, _ in rows:
+        assert_found(found[old], old, fixture.content('before', old))
+
+    # The table lands; the released client updates and keeps its files
+    server.serve(fixture.states['after'])
+    released.update()
+    found = released.get(*(old for old, _ in rows))
+    for old, _ in rows:
+        assert_found(found[old], old, fixture.content('before', old))
+
+    # The client under test, without migrating: current queries find the old files
+    branch.update()
+    found = branch.get(*(new for _, new in rows))
+    for old, new in rows:
+        assert_found(found[new], old, fixture.content('before', old))
+        assert not found[new]['warnings']
+
+    # Migrating moves the downloads to the new names: nothing is downloaded again
+    branch.update(migrate=True)
+    files = branch.files()
+    assert not any(old in files for old, _ in rows)
+    server.requests.clear()
+    found = branch.get(*(new for _, new in rows))
+    for old, new in rows:
+        assert_found(found[new], new, fixture.content('before', old))
+    assert not [r for r in server.requests if r.startswith('/s3/')], server.requests
+
+    # The released client, without updating, finds renamed files whose entities did not
+    # change (its queries match the new names)
+    found = released.get(*(old for old, _ in rows))
+    for old, new in rows:
+        if not entities_change(old, new):
+            assert_found(found[old], new, fixture.content('before', old))
+
+
+# DataLad homes ########################################################################
+#
+# DataLad homes clone the Archive and follow it with ``datalad update --merge``: the
+# skeletons and the old S3 keys do not reach them. After an update, the old names are
+# gone from the home; 26.0 resolves them through the home's ``renames.tsv``.
+
+
+@pytest.fixture
+def datalad_archive(tmp_path, fixture, environments) -> DataladArchive:
+    text = {
+        path: data
+        for path, data in fixture.files['before'].items()
+        if path.count('/') == 1 and path.split('/', 1)[1] in TEXT
+    }
+    bin_dir = environments('branch', datalad=True).parent
+    return DataladArchive(tmp_path / 'datalad', fixture.rows, text, bin_dir)
+
+
+def datalad_rows(archive_):
+    renamed_ = [(o, n) for o, n in archive_.rows if n not in archive.KEYWORDS]
+    return renamed_, [(o, n) for o, n in archive_.rows if n == 'n/a']
+
+
+def install_and_update(client, datalad_archive) -> None:
+    """The client downloads the old names, then the Archive applies the table."""
+    renamed_, removed_ = datalad_rows(datalad_archive)
+    found = client.get(*(old for old, _ in renamed_ + removed_))
+    for old, _ in renamed_ + removed_:
+        assert_found(found[old], old, archive.content(old))
+    datalad_archive.apply()
+    client.update()
+
+
+def test_branch_datalad(fixture, server, client_for, datalad_archive):
+    """In DataLad homes, 26.0 resolves old queries after ``datalad update``."""
+    server.serve(fixture.states['after'])
+    client = client_for('branch', datalad=datalad_archive)
+    install_and_update(client, datalad_archive)
+    renamed_, removed_ = datalad_rows(datalad_archive)
+    found = client.get(*(old for old, _ in renamed_ + removed_))
+    for old, new in renamed_:
+        assert_found(found[old], new, archive.content(old))
+        assert bool(found[old]['warnings']) is entities_change(old, new), found[old]
+    for old, _ in removed_:
+        assert_found(found[old], old, archive.content(old))
+        assert any('removed from the Archive' in w for w in found[old]['warnings'])
+
+
+@pytest.mark.parametrize('name', RELEASED)
+def test_released_datalad(fixture, server, client_for, datalad_archive, name):
+    """Released clients in DataLad homes still find renames that keep the entities."""
+    server.serve(fixture.states['after'])
+    client = client_for(name, datalad=datalad_archive)
+    install_and_update(client, datalad_archive)
+    rows = [(o, n) for o, n in datalad_rows(datalad_archive)[0] if not entities_change(o, n)]
+    need(rows, 'renames that keep the entities')
+    found = client.get(*(old for old, _ in rows))
+    for old, new in rows:
+        assert_found(found[old], new, archive.content(old))
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=Break,
+    reason='Accepted: in DataLad homes, released clients lose old names that changed '
+    'entities, and removed files, after datalad update (announced with 26.0)',
+)
+@pytest.mark.parametrize('name', RELEASED)
+def test_released_datalad_break(fixture, server, client_for, datalad_archive, name):
+    """Released clients in DataLad homes lose the other old names after an update."""
+    server.serve(fixture.states['after'])
+    client = client_for(name, datalad=datalad_archive)
+    install_and_update(client, datalad_archive)
+    renamed_, removed_ = datalad_rows(datalad_archive)
+    rows = [(o, n) for o, n in renamed_ if entities_change(o, n)] + removed_
+    need(rows, 'renames that change the entities, or removed files')
+    found = client.get(*(old for old, _ in rows))
+    lost = [old for old, _ in rows if not found[old]['single']]
+    if lost:
+        raise Break(f'{name} lost {lost}')

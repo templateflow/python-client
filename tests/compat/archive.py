@@ -1,0 +1,264 @@
+"""A fixture Archive, before and after a renames table, built by the real skeleton builder.
+
+The Archive's names come from a v2 skeleton (the one bundled with the client under
+test, which the Archive's CI keeps current). Templates become git repositories whose
+annexed files are symbolic links named by MD5E keys, as git-annex commits them, so that
+``build-skeletons.py`` from templateflow/templateflow reads them as it reads the real
+Archive. Annexed content is made up (:func:`content`); the keys, the manifest and the
+local S3 agree on it.
+
+States (what the local S3 and the skeleton URLs serve):
+
+``before``
+    The Archive as it is; S3 holds every file and the old names of ``renames.tsv``.
+``after``
+    The table applied as the template action does: ``git mv`` in the template,
+    rows appended to ``renames.tsv``, every old S3 key kept (removed files too), purged
+    keys deleted, both skeletons rebuilt.
+``no-copies`` (negative control)
+    ``after``, but S3 lost the old names of the table, as a plain ``git annex export``
+    leaves it.
+``v2-as-legacy`` (negative control)
+    ``after``, but the legacy skeleton URL serves the v2 skeleton, so released clients
+    get both names of every renamed file.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from hashlib import md5
+from pathlib import Path
+from zipfile import ZipFile
+
+#: Git identity for fixture commits; added to the environment, never a copy of it
+GIT_ENV = {
+    'GIT_AUTHOR_NAME': 'compat',
+    'GIT_AUTHOR_EMAIL': 'compat@example.org',
+    'GIT_COMMITTER_NAME': 'compat',
+    'GIT_COMMITTER_EMAIL': 'compat@example.org',
+    'GIT_CONFIG_GLOBAL': os.devnull,
+}
+KEYWORDS = ('n/a', 'purge')
+GIT = shutil.which('git') or 'git'
+
+
+def content(path: str) -> bytes:
+    """The made-up content of an annexed file, by the name it had in ``before``."""
+    return f'compat {path}\n'.encode()
+
+
+def checksum(data: bytes) -> str:
+    return md5(data, usedforsecurity=False).hexdigest()
+
+
+def annex_target(depth: int, data: bytes, ext: str) -> str:
+    key = f'MD5E-s{len(data)}--{checksum(data)}{ext}'
+    return '../' * depth + f'.git/annex/objects/Xx/Yy/{key}/{key}'
+
+
+def git(cwd: Path, *args: str) -> str:
+    return subprocess.run(
+        [GIT, *args],
+        cwd=cwd,
+        env={**os.environ, **GIT_ENV},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+
+def read_rows(text: str, template: str | None = None) -> list[tuple[str, str]]:
+    """Rows of a renames table: the root ``renames.tsv``, or with ``template``, a
+    template's ``.renames.tsv`` (paths relative to the template)."""
+    lines = text.splitlines()
+    if not lines or lines[0].split('\t') != ['old_path', 'new_path']:
+        raise ValueError('a renames table starts with old_path<TAB>new_path')
+    rows = [tuple(line.split('\t')) for line in lines[1:] if line.strip()]
+    if any(len(row) != 2 for row in rows):
+        raise ValueError('every row of a renames table has two columns')
+    if template is None:
+        return rows
+    prefix = f'{template.removesuffix("/")}/'
+    return [(prefix + o, n if n in KEYWORDS else prefix + n) for o, n in rows]
+
+
+@dataclass
+class State:
+    """What the local server serves: S3 keys, and skeleton files by name."""
+
+    s3: dict[str, bytes] = field(default_factory=dict)
+    raw: dict[str, bytes] = field(default_factory=dict)
+
+
+@dataclass
+class Fixture:
+    root: Path
+    rows: list[tuple[str, str]]
+    states: dict[str, State]
+    files: dict[str, dict[str, bytes]]  # state -> path -> content
+
+    def content(self, state: str, path: str) -> bytes:
+        return self.files[state][path]
+
+
+class Archive:
+    """A superdataset with templates as git repositories."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        root.mkdir(parents=True)
+        git(root, 'init', '-q', '-b', 'master')
+        self.files: dict[str, bytes] = {}  # path -> content
+        self.annexed: set[str] = set()
+
+    def add(self, files: dict[str, bytes], annexed: set[str], root_files: dict[str, bytes]):
+        by_template: dict[str, list[str]] = {}
+        for path in files:
+            by_template.setdefault(path.split('/', 1)[0], []).append(path)
+        for template, paths in sorted(by_template.items()):
+            repo = self.root / template
+            repo.mkdir()
+            git(repo, 'init', '-q', '-b', 'master')
+            for path in paths:
+                self._write(path, files[path], path in annexed)
+            self._commit(template)
+        for name, data in root_files.items():
+            (self.root / name).write_bytes(data)
+            git(self.root, 'add', name)
+        git(self.root, 'commit', '-q', '-m', 'before')
+
+    def _write(self, path: str, data: bytes, annexed: bool):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if annexed:
+            rel = path.split('/', 1)[1]
+            ext = ''.join(Path(rel).suffixes)
+            target.symlink_to(annex_target(rel.count('/'), data, ext))
+            self.annexed.add(path)
+        else:
+            target.write_bytes(data)
+        self.files[path] = data
+
+    def _commit(self, template: str):
+        repo = self.root / template
+        git(repo, 'add', '-A')
+        git(repo, 'commit', '-q', '--allow-empty', '-m', 'update')
+        sha = git(repo, 'rev-parse', 'HEAD')
+        git(self.root, 'update-index', '--add', '--cacheinfo', f'160000,{sha},{template}')
+
+    def apply(self, rows: list[tuple[str, str]]):
+        """Apply a renames table as the template action does."""
+        touched = set()
+        for old, new in rows:
+            if old not in self.files:
+                raise ValueError(f'{old}: not in the Archive')
+            if new not in KEYWORDS and new in self.files:
+                raise ValueError(f'{new}: already in the Archive')
+            data, annexed = self.files.pop(old), old in self.annexed
+            self.annexed.discard(old)
+            (self.root / old).unlink()
+            if new not in KEYWORDS:
+                if new.split('/', 1)[0] != old.split('/', 1)[0]:
+                    raise ValueError(f'{old}: renamed into another template')
+                self._write(new, data, annexed)
+            touched.add(old.split('/', 1)[0])
+        for template in sorted(touched):
+            self._commit(template)
+        table = self.root / 'renames.tsv'
+        text = table.read_text() if table.exists() else 'old_path\tnew_path\n'
+        table.write_text(text + ''.join(f'{old}\t{new}\n' for old, new in rows))
+        git(self.root, 'add', 'renames.tsv')
+        git(self.root, 'commit', '-q', '-m', 'after')
+
+
+def skeleton_files(zip_path: Path) -> dict[str, bytes]:
+    with ZipFile(zip_path) as zf:
+        return {n: zf.read(n) for n in zf.namelist() if not n.endswith('/')}
+
+
+def build_skeletons(script: Path, root: Path, out: Path, previous: Path, previous_v2=None):
+    args = ['python3', str(script), str(root), str(out), '--previous', str(previous)]
+    if previous_v2 is not None:
+        args += ['--previous-v2', str(previous_v2)]
+    result = subprocess.run(args, capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(f'build-skeletons.py failed:\n{result.stdout}{result.stderr}')
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def raw_files(out: Path) -> dict[str, bytes]:
+    return {
+        p.name: p.read_bytes() for p in out.iterdir() if p.name.startswith('templateflow-skel')
+    }
+
+
+def build(
+    work: Path, v2_zip: Path, legacy_zip: Path, rows: list[tuple[str, str]], script: Path
+) -> Fixture:
+    """Build the fixture Archive and the states the local server serves."""
+    skeleton = skeleton_files(v2_zip)
+    manifest = {
+        line.split('\t')[0]: int(line.split('\t')[1])
+        for line in skeleton['.templateflow/manifest.tsv'].decode().splitlines()[1:]
+    }
+    files, annexed = {}, set()
+    for path, data in skeleton.items():
+        if not path.startswith('tpl-'):
+            continue
+        if not data and manifest.get(path, 0) > 0:
+            files[path], annexed = content(path), annexed | {path}
+        else:
+            files[path] = data
+    root_files = {n: d for n, d in skeleton.items() if '/' not in n and n.endswith('.tsv')}
+
+    archive = Archive(work / 'archive')
+    archive.add(files, annexed, root_files)
+    before_out, after_out = work / 'before', work / 'after'
+    build_skeletons(script, archive.root, before_out, legacy_zip)
+    before = dict(archive.files)
+    canaries = read_rows(root_files.get('renames.tsv', b'old_path\tnew_path\n').decode())
+
+    archive.apply(rows)
+    build_skeletons(
+        script,
+        archive.root,
+        after_out,
+        before_out / 'templateflow-skel.zip',
+        before_out / 'templateflow-skel-v2.zip',
+    )
+    after = dict(archive.files)
+
+    def old_keys(table, current):
+        """Old S3 keys the template action keeps: renamed and removed files."""
+        keys = {}
+        for old, new in table:
+            if new == 'purge':
+                continue
+            keys[old] = current[new] if new in current else before.get(old, content(old))
+        return keys
+
+    s3_before = {**before, **old_keys(canaries, before)}
+    s3_after = {**after, **old_keys(canaries, after), **old_keys(rows, after)}
+    for old, new in rows:
+        if new == 'purge':
+            s3_after.pop(old, None)
+    applied_old = {old for old, _ in rows}
+    raw_after = raw_files(after_out)
+    states = {
+        'before': State(s3_before, raw_files(before_out)),
+        'after': State(s3_after, raw_after),
+        'no-copies': State({k: v for k, v in s3_after.items() if k not in applied_old}, raw_after),
+        'v2-as-legacy': State(
+            s3_after,
+            {
+                **raw_after,
+                'templateflow-skel.zip': raw_after['templateflow-skel-v2.zip'],
+                'templateflow-skel.md5': raw_after['templateflow-skel-v2.md5'],
+            },
+        ),
+    }
+    return Fixture(archive.root, rows, states, {'before': before, 'after': after})
