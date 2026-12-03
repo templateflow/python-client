@@ -169,6 +169,12 @@ jobs:
           name: Check out git submodules
           command: git submodule update --init
       - run:
+          name: Install pandoc (nbsphinx converts the notebooks with it)
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends pandoc
+            pandoc --version | head -n 1
+      - run:
           name: Install the package and the documentation tools
           command: python -m pip install -e '.[doc]'
       - run:
