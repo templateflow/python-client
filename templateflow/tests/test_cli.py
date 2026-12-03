@@ -67,3 +67,15 @@ def test_get_multi(runner):
 
     stats = [path.stat() for path in paths]
     assert [stat_res.st_size for stat_res in stats] == [10669511, 10096230]
+
+
+def test_config(runner):
+    result = runner.invoke(cli.main, ['config'])
+    assert result.exit_code == 0
+    assert 'Home layout: ' in result.stdout
+
+
+def test_update_options(runner):
+    result = runner.invoke(cli.main, ['update', '--help'])
+    assert result.exit_code == 0
+    assert '--migrate' in result.stdout

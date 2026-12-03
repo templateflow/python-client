@@ -51,6 +51,28 @@ client again, in case the tool has already been operated in direct download mode
 
   $ rm -r ${TEMPLATEFLOW_HOME:-$HOME/.cache/templateflow}
 
+**TemplateFlow 2.0 file names**.
+TemplateFlow 2.0 renames files to follow BIDS 1.11 (for example, ``desc-CSF_probseg``
+becomes ``label-CSF_probseg``), and records each rename in ``renames.tsv``.
+Since templateflow 26.0, new home folders hold the current names only.
+Home folders created by older versions keep the names they have, because older clients
+sharing them expect those names, until you migrate them::
+
+  $ templateflow update --migrate
+
+Migrating removes the stubs of old names, and moves files downloaded under an old name
+to the new one when their checksum matches (otherwise they are downloaded again on
+demand). Older clients sharing the folder see the old names again after their next
+update.
+
+Queries written for the old names keep working until templateflow 27.0, with a
+``TemplateFlowAliasWarning`` (a ``FutureWarning``) that gives the query to use instead.
+In home folders that have not migrated, queries written for the new names find the old
+files without warnings.
+
+``TEMPLATEFLOW_SKEL_URL`` replaces the base URL the client downloads skeletons from
+(the list of file names of the Archive), for mirrors and tests.
+
 **Naming conventions**.
 Naming conventions for templates and atlases are available within the
 `Contributing section of the TemplateFlow website
