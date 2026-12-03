@@ -8,8 +8,8 @@ DataLad.
 .. tip:: Prefer the Python client for routine access
 
    The high-level :class:`templateflow.client.TemplateFlowClient` can be
-   configured with ``use_datalad=True`` (or via ``templateflow config set
-   TEMPLATEFLOW_USE_DATALAD 1``) to transparently manage the cache with
+   configured with ``use_datalad=True`` (or with the environment variable
+   ``TEMPLATEFLOW_USE_DATALAD=on``) to transparently manage the cache with
    DataLad.  This is a good default when you want TemplateFlow to perform
    ``datalad get`` and ``datalad update`` commands automatically while still
    interacting with the archive through the familiar client API.
