@@ -46,7 +46,7 @@ from __future__ import annotations
 import os
 from contextlib import suppress
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import md5
 from io import BytesIO
 from json import dumps, loads
@@ -210,7 +210,7 @@ def write_state(dest, state: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     state = {
         **state,
-        'Updated': datetime.now(tz=timezone.utc).isoformat(timespec='seconds'),
+        'Updated': datetime.now(tz=UTC).isoformat(timespec='seconds'),
         'Client': __version__,
     }
     path.write_text(dumps(state, indent=2) + '\n')

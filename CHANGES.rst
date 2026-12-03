@@ -2,6 +2,8 @@ Unreleased (26.0.0)
 ===================
 TemplateFlow 2.0 file names: the client reads the v2 skeleton and resolves old names.
 
+* Python 3.13 or newer, following `SPEC 0 <https://scientific-python.org/specs/spec-0000/>`__
+  (tested on 3.13 to 3.15). Python 3.10 to 3.12 users keep templateflow 25.x.
 * New home folders start from the v2 skeleton (``templateflow-skel-v2.zip``): current
   names only, with ``renames.tsv`` and a manifest of every file's size and checksum.
   Updates make the home match it: they add files, refresh text files, prune stubs of
