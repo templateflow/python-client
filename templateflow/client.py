@@ -20,7 +20,13 @@
 #
 #     https://www.nipreps.org/community/licensing/
 #
-"""TemplateFlow's Python Client."""
+"""TemplateFlow's Python Client.
+
+:class:`TemplateFlowClient` is the object-oriented interface to the TemplateFlow archive.
+Each client has its own cache configuration (home folder, S3 or DataLad), while
+:mod:`templateflow.api` shares one client set up from environment variables. Code written
+for the module-level functions can move to a client without changing its queries.
+"""
 
 from __future__ import annotations
 

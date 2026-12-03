@@ -23,6 +23,8 @@
 """TemplateFlow's Python Client.
 
 ``templateflow.api`` provides a global, high-level interface to query the TemplateFlow archive.
+Its functions keep the signatures of the original module-level helpers, and delegate to
+one shared :class:`~templateflow.client.TemplateFlowClient`.
 
 There are two methods to initialize a client:
 
