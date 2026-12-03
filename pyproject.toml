@@ -49,12 +49,13 @@ datalad = [
     "datalad >= 1.0.0"
 ]
 doc = [
+    "ipython",
     "nbsphinx",
     "packaging",
     "pydot>=1.2.3",
     "pydotplus",
     "sphinx-click",
-    "sphinx ~= 4.0",
+    "sphinx",
     "sphinx_rtd_theme >= 0.4.3",
     "sphinxcontrib-apidoc",
     "sphinx_multiversion",
