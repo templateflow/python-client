@@ -1,0 +1,88 @@
+name: Compatibility
+
+# Released clients and this branch against an Archive before and after a renames table
+# (tests/compat/README.md). Nightly, it catches changes in the Archive's skeleton
+# builder and in the clients' dependencies. Replay a proposed table before merging it
+# into a template with "Run workflow".
+
+on:
+  push:
+    branches: [master, 'maint/*']
+  pull_request:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      renames-url:
+        description: >-
+          HTTPS URL of a renames table to replay: rows of the root renames.tsv, or a
+          template's .renames.tsv (set the template). Empty runs the sample table.
+        required: false
+        default: ''
+      template:
+        description: Template of a .renames.tsv fragment (tpl-X); empty for root rows
+        required: false
+        default: ''
+      archive-ref:
+        description: Ref of templateflow/templateflow whose build-skeletons.py builds the Archive
+        required: false
+        default: master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compat:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # SPEC 0 (Python 3.15 joins once pybids' dependencies publish wheels)
+        python-version: ['3.13', '3.14']
+    env:
+      TEMPLATEFLOW_COMPAT_PYTHON: ${{ matrix.python-version }}
+      TEMPLATEFLOW_ARCHIVE_SCRIPTS: ${{ github.workspace }}/archive/.github/scripts
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # hatch-vcs versions the client under test
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: templateflow/templateflow
+          ref: ${{ inputs.archive-ref || 'master' }}
+          path: archive
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10
+      - name: Fetch the table to replay
+        if: inputs.renames-url != ''
+        env:
+          URL: ${{ inputs.renames-url }}
+          TEMPLATE: ${{ inputs.template }}
+        run: |
+          curl -fsSL --proto '=https' --max-filesize 1048576 -o "$RUNNER_TEMP/renames.tsv" "$URL"
+          echo "TEMPLATEFLOW_COMPAT_RENAMES=$RUNNER_TEMP/renames.tsv" >> "$GITHUB_ENV"
+          if [ -n "$TEMPLATE" ]; then
+            echo "TEMPLATEFLOW_COMPAT_TEMPLATE=$TEMPLATE" >> "$GITHUB_ENV"
+          fi
+          cat "$RUNNER_TEMP/renames.tsv"
+      - name: Set up the test environment
+        run: |
+          uv venv --python "$TEMPLATEFLOW_COMPAT_PYTHON" "$RUNNER_TEMP/compat"
+          uv pip install --python "$RUNNER_TEMP/compat/bin/python" . pytest
+      - name: Run the compatibility matrix
+        run: >-
+          "$RUNNER_TEMP/compat/bin/python" -m pytest -o addopts="" -rxXs
+          --junitxml="$RUNNER_TEMP/compat.xml" tests/compat
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: compat-python-${{ matrix.python-version }}
+          path: ${{ runner.temp }}/compat.xml

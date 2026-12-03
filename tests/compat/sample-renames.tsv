@@ -1,0 +1,8 @@
+old_path	new_path
+tpl-MNI152Lin/tpl-MNI152Lin_res-01_T1w.nii.gz	tpl-MNI152Lin/tpl-MNI152Lin_res-1_T1w.nii.gz
+tpl-MNI152Lin/tpl-MNI152Lin_res-01_desc-brain_mask.nii.gz	tpl-MNI152Lin/tpl-MNI152Lin_res-1_desc-brain_mask.nii.gz
+tpl-MNI152Lin/tpl-MNI152Lin_desc-SPM12_res-02_T1w.nii.gz	tpl-MNI152Lin/tpl-MNI152Lin_res-2_desc-SPM12_T1w.nii.gz
+tpl-MNI152Lin/tpl-MNI152Lin_desc-SPM12_res-02_PET.nii.gz	tpl-MNI152Lin/tpl-MNI152Lin_res-2_desc-SPM12_pet.nii.gz
+tpl-MNI152Lin/tpl-MNI152Lin_res-01_desc-head_mask.nii.gz	tpl-MNI152Lin/tpl-MNI152Lin_res-1_label-head_mask.nii.gz
+tpl-MNI152Lin/tpl-MNI152Lin_desc-SPM12_res-02_SPECT.nii.gz	n/a
+tpl-MNI152Lin/tpl-MNI152Lin_desc-SPM12_res-02_epi.nii.gz	purge

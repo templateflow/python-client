@@ -28,6 +28,9 @@ TemplateFlow 2.0 file names: the client reads the v2 skeleton and resolves old n
 * FIX: ``get()`` skipped files when DataLad fetched several at once, and failed for
   files without a stub in the home.
 * FIX: Network errors other than connection errors no longer break skeleton updates.
+* MAINT: A compatibility matrix (``tests/compat``, workflow *Compatibility*) runs the
+  released clients and this one against an Archive before and after a renames table,
+  in S3 and DataLad homes. It replays a proposed table before it is merged.
 
 25.1.2 (March 11, 2026)
 =======================
