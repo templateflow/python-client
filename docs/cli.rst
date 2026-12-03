@@ -25,6 +25,12 @@ Showing the configuration
             TEMPLATEFLOW_USE_DATALAD=off
             TEMPLATEFLOW_AUTOUPDATE=on
 
+        Home layout: v2
+
+The home layout is ``v2`` for home folders created by templateflow 26.0 or
+migrated to the TemplateFlow 2.0 names, ``legacy`` for those created by older
+clients, and ``DataLad`` in DataLad mode.
+
 The command only reports these values.
 They come from environment variables, read each time the client starts,
 so a change applies to the commands run after it::
@@ -38,30 +44,61 @@ settings as arguments, for example ``TemplateFlowClient(use_datalad=True)``.
 Updating the Archive
 --------------------
 ``templateflow update`` brings the home folder up to date with the Archive.
-In the default mode (direct download), it fetches the Archive's skeleton:
+In the default mode (direct download), the home follows the Archive's skeleton:
 every file of every template, with the text files complete and empty
 placeholders for images and surfaces.
-It adds the files the home is missing and keeps those it already has,
-downloaded or not.
 Data are downloaded later, when ``templateflow get`` or the Python client
-asks for them::
+asks for them.
+
+In ``v2`` homes, the command makes the home match the skeleton: it adds missing
+files, refreshes text files, prunes placeholders of names the Archive no longer
+uses, and turns downloads the Archive changed back into placeholders, so that
+they are downloaded again when needed.
+Other downloads are kept.
+It prints what changed, or that nothing did::
+
+        $ templateflow update
+        Updating TEMPLATEFLOW_HOME using S3. Changes: 13 added.
+        Successfully updated local TemplateFlow Archive: /home/user/.cache/templateflow.
+
+        $ templateflow update
+        TEMPLATEFLOW_HOME directory (S3 type) was up-to-date.
+        TemplateFlow Archive not updated.
+
+``legacy`` homes keep the names older clients use, so that those clients can
+still share them.
+There, the command adds the files the home is missing and keeps those it
+already has::
 
         $ templateflow update
         Updating TEMPLATEFLOW_HOME using S3. Adding:
         tpl-Fischer344/
         tpl-Fischer344/template_description.json
-        tpl-Fischer344/tpl-Fischer344_T2w.nii.gz
         ...
         Successfully updated local TemplateFlow Archive: /home/user/.cache/templateflow.
 
 The list shows every file of the skeleton, including those the home already has.
-With ``--no-overwrite`` it shows only the files added, and the command
-prints ``TemplateFlow Archive not updated.`` when there are none.
-``--local`` uses the skeleton that comes with the installed client instead of
-downloading the latest one.
+With ``--no-overwrite`` it shows only the files added, and the command prints
+``TemplateFlow Archive not updated.`` when there are none.
+``--no-overwrite`` has no effect in ``v2`` homes.
 
-In DataLad mode, the command runs ``datalad update --merge`` recursively,
-which brings in the new commits of the superdataset and of every template.
+``--migrate`` moves a ``legacy`` home to the TemplateFlow 2.0 names, making it a
+``v2`` home: placeholders of old names are removed, and files downloaded under an
+old name move to the new one when their checksum matches.
+Older clients sharing the home lose the old names until they update it::
+
+        $ templateflow update --migrate
+        Updating TEMPLATEFLOW_HOME using S3. Changes: 1 added.
+        Successfully updated local TemplateFlow Archive: /home/user/.cache/templateflow.
+
+``--local`` does not download the latest skeleton: a ``v2`` home applies the
+skeleton it already follows, and a ``legacy`` home the one that comes with the
+installed client.
+
+In DataLad mode, the command runs ``datalad update --merge`` recursively from
+``origin``, which brings in the new commits of the superdataset and of every
+template.
+``--migrate`` has no effect there.
 
 Wiping the home folder
 ----------------------
