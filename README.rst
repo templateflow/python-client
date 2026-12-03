@@ -34,7 +34,7 @@ Environment variable            ``TemplateFlowClient`` keyword  Purpose
 ==============================  ==============================  ==============================================
 ``TEMPLATEFLOW_HOME``           ``root``                        Cache directory for downloaded templates.
 ``TEMPLATEFLOW_USE_DATALAD``    ``use_datalad``                 Opt-in to DataLad-backed cache management.
-``TEMPLATEFLOW_AUTOUPDATE``     ``autoupdate``                  Allow automatic cache updates on import/use.
+``TEMPLATEFLOW_AUTOUPDATE``     ``autoupdate``                  Accepted, but currently has no effect.
 ==============================  ==============================  ==============================================
 
 Publishing resources in the *TemplateFlow* Archive
