@@ -43,8 +43,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # SPEC 0 (Python 3.15 joins once pybids' dependencies publish wheels)
-        python-version: ['3.13', '3.14']
+        # SPEC 0
+        python-version: ['3.13', '3.14', '3.15']
     env:
       TEMPLATEFLOW_COMPAT_PYTHON: ${{ matrix.python-version }}
       TEMPLATEFLOW_ARCHIVE_SCRIPTS: ${{ github.workspace }}/archive/.github/scripts
