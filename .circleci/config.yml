@@ -160,53 +160,20 @@ jobs:
           path: ~/tests
 
   build_docs:
-    machine:
-      # https://discuss.circleci.com/t/linux-machine-executor-images-2021-april-q2-update/39928
-      # upgrade Docker version
-      image: default
-    environment:
-      - FSLOUTPUTTYPE: NIFTI
-      - SUBJECTS_DIR: /tmp/subjects
+    executor:
+      name: python/default
+      tag: '3.13'
     steps:
       - checkout
-      - restore_cache:
-          keys:
-            - env-v7-{{ .Branch }}
-            - env-v7-master
-            - env-v7-
-      - run:
-          name: Install base packages
-          command: |
-            export PATH="$HOME/.conda/bin:$PATH"
-            if ! [ -x "$(command -v curl)" ]; then
-              sudo apt-get update
-              sudo apt-get install -y --no-install-recommends curl
-            fi
-
-            if ! [ -x "$(command -v conda)" ]; then
-              curl -sSLO https://repo.anaconda.com/miniconda/Miniconda3-py39_4.11.0-Linux-x86_64.sh
-              bash Miniconda3-py39_4.11.0-Linux-x86_64.sh -b -p $HOME/.conda
-            fi
-            $HOME/.conda/bin/conda env update -f docs/environment.yml --prune
-
-      - save_cache:
-          key: env-v7-{{ .Branch }}
-          paths:
-            - ~/.conda
-
       - run:
           name: Check out git submodules
           command: git submodule update --init
       - run:
-          name: Create subjects folder
-          command: mkdir -p $SUBJECTS_DIR
+          name: Install the package and the documentation tools
+          command: python -m pip install -e '.[doc]'
       - run:
           name: Build only this commit
-          command: |
-            export PATH="$HOME/.conda/bin:$PATH"
-            python -m pip install -U build hatch hatchling
-            python -m hatch version
-            make -C docs SPHINXOPTS="-W" BUILDDIR="$HOME/html" CURBRANCH="${CIRCLE_TAG}" html
+          command: make -C docs SPHINXOPTS="-W" BUILDDIR="$HOME/html" CURBRANCH="${CIRCLE_TAG}" html
       - store_artifacts:
           path: ~/html
 
