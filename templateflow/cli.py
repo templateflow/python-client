@@ -103,6 +103,12 @@ Home layout: {CACHE.generation}
 @main.command()
 def wipe():
     """Wipe out a local S3 (direct-download) TemplateFlow Archive."""
+    from templateflow.conf import wipe as _wipe
+
+    if CONFIG.use_datalad:
+        _wipe()  # DataLad homes are never wiped out: this only says so
+        return
+
     click.echo(f'This will wipe out all data downloaded into {CONFIG.root}.')
 
     if click.confirm('Do you want to continue?'):
@@ -112,9 +118,7 @@ def wipe():
             show_default=False,
         )
         if value.strip() == str(CONFIG.root):
-            from templateflow.conf import wipe
-
-            wipe()
+            _wipe()
             click.echo(f'{CONFIG.root} was wiped out.')
             return
     click.echo(f'Aborted! {CONFIG.root} WAS NOT wiped out.')
