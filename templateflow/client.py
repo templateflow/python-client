@@ -72,8 +72,9 @@ class TemplateFlowClient:
         (1/True/on/yes to enable, 0/False/off/no to disable).
     autoupdate: :class:`bool`, optional
         Currently has no effect: a new home is set up from the skeleton bundled with
-        the client, and homes are only updated by ``update()``. Defaults to ``True`` or the value of the ``TEMPLATEFLOW_AUTOUPDATE``
-        environment variable (1/True/on/yes to enable, 0/False/off/no to disable).
+        the client, and homes are only updated by ``update()``. Defaults to ``True``
+        or the value of the ``TEMPLATEFLOW_AUTOUPDATE`` environment variable
+        (1/True/on/yes to enable, 0/False/off/no to disable).
     timeout: :class:`float`, optional
         Timeout in seconds for network operations. Default is ``10.0`` seconds.
     origin: :class:`str`, optional
