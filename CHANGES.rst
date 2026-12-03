@@ -1,3 +1,32 @@
+Unreleased (26.0.0)
+===================
+TemplateFlow 2.0 file names: the client reads the v2 skeleton and resolves old names.
+
+* New home folders start from the v2 skeleton (``templateflow-skel-v2.zip``): current
+  names only, with ``renames.tsv`` and a manifest of every file's size and checksum.
+  Updates make the home match it: they add files, refresh text files, prune stubs of
+  names the Archive no longer uses, and reset downloads the Archive changed.
+* Existing home folders keep the legacy skeleton, which older clients read, until
+  ``templateflow update --migrate`` (or ``templateflow.update(migrate=True)``) moves
+  them to the v2 skeleton. Files downloaded under an old name move to the new one when
+  their checksum matches. ``templateflow config`` shows the home's layout.
+* ``ls()`` and ``get()`` resolve old names through ``renames.tsv``: old-style queries
+  find the renamed files with a ``TemplateFlowAliasWarning`` (a ``FutureWarning``)
+  that gives the query to use instead, and files removed from the Archive are still
+  served until templateflow 27.0. In homes that have not migrated, current queries
+  find the old names, and ``ls()`` returns one file when a home holds both names.
+* New ``get_atlas_metadata(template, atlas)`` reads
+  ``tpl-<template>/atlas-<atlas>_description.json``. Homes that have not migrated
+  download the 2.0 tables (``atlases.tsv``, ``cohorts.tsv``) and atlas descriptions on
+  first use.
+* Entities follow the TemplateFlow 2.0 rule set: new ``inversion`` (``inv-``),
+  ``label`` accepts ``+``, and ``scale`` accepts letters.
+* ``TEMPLATEFLOW_SKEL_URL`` replaces the base URL of the skeletons.
+* FIX: ``get_metadata()`` called ``_datalad_get`` with the wrong arguments.
+* FIX: ``get()`` skipped files when DataLad fetched several at once, and failed for
+  files without a stub in the home.
+* FIX: Network errors other than connection errors no longer break skeleton updates.
+
 25.1.2 (March 11, 2026)
 =======================
 Patch release to update templateflow skeleton.

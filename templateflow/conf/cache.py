@@ -22,6 +22,7 @@
 #
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from functools import cache, cached_property
 from pathlib import Path
@@ -32,6 +33,8 @@ from templateflow.conf.env import env_to_bool, get_templateflow_home
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from bids.layout import BIDSLayout
+
+    from .renames import RenameTable
 
 
 # The first CacheConfig is initialized during import, so we need a higher
@@ -69,14 +72,33 @@ class S3Manager:
     s3_root: str
 
     def install(self, path: Path, overwrite: bool, timeout: int) -> None:
-        from ._s3 import update
+        from ._s3 import sync_v2
 
-        update(path, local=True, overwrite=overwrite, silent=True, timeout=timeout)
+        # New homes start from the v2 skeleton bundled with the client
+        sync_v2(path, local=True, silent=True, timeout=timeout)
 
-    def update(self, path: Path, local: bool, overwrite: bool, silent: bool, timeout: int) -> bool:
-        from ._s3 import update as _update_s3
+    def update(
+        self,
+        path: Path,
+        local: bool,
+        overwrite: bool,
+        silent: bool,
+        timeout: int,
+        migrate: bool = False,
+    ) -> bool:
+        from . import _s3
 
-        return _update_s3(path, local=local, overwrite=overwrite, silent=silent, timeout=timeout)
+        if migrate or _s3.generation(path) == 2:
+            return _s3.sync_v2(path, local=local, silent=silent, timeout=timeout)
+
+        # Legacy homes keep the legacy skeleton (older clients may share them), and
+        # the renames table of the v2 skeleton
+        changed = _s3.update(
+            path, local=local, overwrite=overwrite, silent=silent, timeout=timeout
+        )
+        if not local:
+            changed = _s3.update_legacy_renames(path, timeout=timeout) or changed
+        return changed
 
     def wipe(self, path: Path) -> None:
         from shutil import rmtree
@@ -99,9 +121,22 @@ class DataladManager:
 
         install(path=path, source=self.source, recursive=True)
 
-    def update(self, path: Path, local: bool, overwrite: bool, silent: bool, timeout: int) -> bool:
+    def update(
+        self,
+        path: Path,
+        local: bool,
+        overwrite: bool,
+        silent: bool,
+        timeout: int,
+        migrate: bool = False,
+    ) -> bool:
         from datalad.api import update
 
+        if migrate:
+            warn(
+                'DataLad homes follow the Archive with `datalad update`: migrate has no effect.',
+                stacklevel=3,
+            )
         print('Updating TEMPLATEFLOW_HOME using DataLad ...')
         try:
             update(dataset=path, recursive=True, merge=True)
@@ -136,10 +171,46 @@ class TemplateFlowCache:
     def cached(self) -> bool:
         return self.config.root.is_dir() and any(self.config.root.iterdir())
 
+    @property
+    def generation(self) -> str:
+        """The home's layout: ``'v2'``, ``'legacy'`` (not migrated yet) or ``'DataLad'``."""
+        if self.config.use_datalad:
+            return 'DataLad'
+        from ._s3 import generation
+
+        return 'v2' if generation(self.config.root) == 2 else 'legacy'
+
+    @cached_property
+    def renames(self) -> RenameTable:
+        """The Archive's renamed and removed files (``renames.tsv``).
+
+        The table bundled with the client, updated by the home's: ``renames.tsv`` in v2
+        and DataLad homes, ``.templateflow/renames.tsv`` in legacy homes.
+        """
+        from ._s3 import LEGACY_RENAMES, RENAMES
+        from .renames import RenameTable
+
+        table = RenameTable.from_text(_bundled_v2_member(RENAMES))
+        for path in (self.config.root / RENAMES, self.config.root / LEGACY_RENAMES):
+            if path.is_file():
+                table = table | RenameTable.from_text(path.read_text())
+        return table
+
+    @cached_property
+    def v2_only(self) -> list[str]:
+        """Tables of the v2 skeleton that the legacy skeleton leaves out.
+
+        Legacy homes download them on demand.
+        """
+        from ._s3 import LEGACY_MANIFEST, MANIFEST
+
+        path = self.config.root / LEGACY_MANIFEST
+        text = path.read_text() if path.is_file() else _bundled_v2_member(MANIFEST)
+        paths = (line.split('\t', 1)[0] for line in text.splitlines()[1:])
+        return [p for p in paths if V2_ONLY_TABLES.search(p)]
+
     @cached_property
     def layout(self) -> BIDSLayout:
-        import re
-
         from bids.layout.index import BIDSLayoutIndexer
 
         from .bids import Layout
@@ -151,7 +222,15 @@ class TemplateFlowCache:
             config='templateflow',
             indexer=BIDSLayoutIndexer(
                 validate=False,
-                ignore=(re.compile(r'scripts/'), re.compile(r'/\.'), re.compile(r'^\.')),
+                ignore=(
+                    re.compile(r'scripts/'),
+                    re.compile(r'/\.'),
+                    re.compile(r'^\.'),
+                    # Archive metadata that is not queried through the layout
+                    re.compile(r'^/[^/]+\.tsv$'),
+                    re.compile(r'^/tpl-[^/]+/docs/'),
+                    re.compile(r'^/tpl-[^/]+/atlas-[^/]+_description\.json$'),
+                ),
             ),
         )
 
@@ -161,18 +240,58 @@ class TemplateFlowCache:
                 self.config.root, overwrite=self.config.autoupdate, timeout=self.config.timeout
             )
 
-    def update(self, local: bool = False, overwrite: bool = True, silent: bool = False) -> bool:
+    def update(
+        self,
+        local: bool = False,
+        overwrite: bool = True,
+        silent: bool = False,
+        migrate: bool = False,
+    ) -> bool:
+        """Update the home with the Archive's current file names.
+
+        Parameters
+        ----------
+        local : bool
+            Use the skeleton bundled with the client instead of the published one.
+        overwrite : bool
+            Legacy homes only: extract every file of the skeleton that is missing,
+            rather than only those under new folders.
+        silent : bool
+            Do not print progress.
+        migrate : bool
+            Move a legacy home to the v2 skeleton (current names only). Older clients
+            that share the home lose the old names until they update it.
+        """
         if self.manager.update(
             self.config.root,
             local=local,
             overwrite=overwrite,
             silent=silent,
             timeout=self.config.timeout,
+            migrate=migrate,
         ):
-            self.__dict__.pop('layout', None)  # Uncache property
+            self._uncache()
             return True
         return False
 
     def wipe(self) -> None:
-        self.__dict__.pop('layout', None)  # Uncache property
+        self._uncache()
         self.manager.wipe(self.config.root)
+
+    def _uncache(self) -> None:
+        for name in ('layout', 'renames', 'v2_only'):
+            self.__dict__.pop(name, None)
+
+
+# 2.0 tables the legacy skeleton leaves out (``tpl-X_atlases.tsv``, ``tpl-X_cohorts.tsv``)
+V2_ONLY_TABLES = re.compile(r'^tpl-[^/]+/tpl-[^/]+_(atlases|cohorts)\.tsv$')
+
+
+def _bundled_v2_member(name: str) -> str:
+    """A text file of the v2 skeleton bundled with the client ('' if absent)."""
+    from zipfile import ZipFile
+
+    from ._s3 import bundled_v2
+
+    with ZipFile(bundled_v2()[1]) as zf:
+        return zf.read(name).decode() if name in zf.namelist() else ''

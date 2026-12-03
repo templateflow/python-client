@@ -19,6 +19,11 @@
             "dtype": "int"
         },
         {
+            "name": "inversion",
+            "pattern": "[_/\\\\]inv-([0-9]+)",
+            "dtype": "int"
+        },
+        {
             "name": "density",
             "pattern": "[_/\\\\]+den-([a-zA-Z0-9]+)"
         },
@@ -32,7 +37,7 @@
         },
         {
             "name": "scale",
-            "pattern": "[_/\\\\]scale-([0-9]+)"
+            "pattern": "[_/\\\\]scale-([a-zA-Z0-9]+)"
         },
         {
             "name": "roi",
@@ -40,7 +45,7 @@
         },
         {
             "name": "label",
-            "pattern": "[_/\\\\]label-([a-zA-Z0-9]+)"
+            "pattern": "[_/\\\\]label-([a-zA-Z0-9+]+)"
         },
         {
             "name": "desc",

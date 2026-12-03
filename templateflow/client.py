@@ -26,10 +26,18 @@ from __future__ import annotations
 
 import os
 import sys
+from contextlib import suppress
 from json import loads
 from pathlib import Path
 
 from templateflow.conf.cache import CacheConfig, TemplateFlowCache
+from templateflow.conf.renames import (
+    TemplateFlowAliasWarning,
+    format_query,
+    match_entities,
+    path_entities,
+    replacement_query,
+)
 
 
 class TemplateFlowClient:
@@ -157,19 +165,75 @@ class TemplateFlowClient:
         >>> client.ls('fsLR', space='madeup')
         []
 
+        Files renamed by TemplateFlow 2.0 are found by their old names too, with a
+        :class:`~templateflow.conf.renames.TemplateFlowAliasWarning` that gives the
+        query to use instead (old names stop working in templateflow 27.0). In homes
+        that have not migrated yet, queries with the new names find the old files.
+
         """
+        paths, notes = self._ls(template, kwargs)
+        _warn_aliases(notes)
+        return paths
+
+    def _ls(self, template, kwargs) -> tuple[list[Path], list[str]]:
+        """Files matching a query, and notes on the old names it used."""
         from bids.layout import Query
 
         # Normalize extensions to always have leading dot
         if 'extension' in kwargs:
             kwargs['extension'] = _normalize_ext(kwargs['extension'])
 
-        return [
-            Path(p)
-            for p in self.cache.layout.get(
-                template=Query.ANY if template is None else template, return_type='file', **kwargs
-            )
-        ]
+        query = {'template': Query.ANY if template is None else template, **kwargs}
+        found = [Path(p) for p in self.cache.layout.get(return_type='file', **query)]
+        renames = self.cache.renames
+        root = Path(self.cache.layout.root)
+        paths: list[Path] = []
+        notes: list[str] = []
+
+        for path in found:
+            row = renames.get(path.relative_to(root).as_posix()) if renames else None
+            if row is None:
+                paths.append(path)
+            elif row.renamed:
+                if _present(root / row.new):
+                    continue  # The new name is here: hide the old one
+                paths.append(path)
+                if not match_entities(path_entities(row.new), query):
+                    notes.append(_renamed_note(template, query, row))
+            elif row.removed:
+                paths.append(path)
+                notes.append(_removed_note(row))
+            elif path.is_file() and path.stat().st_size > 0:
+                # Purged from S3: a copy downloaded earlier is all there is
+                paths.append(path)
+                notes.append(f'{row.old} was removed from the Archive and S3 no longer serves it.')
+
+        if paths or not renames and self.cache.generation != 'legacy':
+            return paths, notes
+
+        # Old names (warn) and removed files (served from S3 until 27.0)
+        for row in renames.matching_old(query):
+            if row.renamed and _present(root / row.new):
+                paths.append(root / row.new)
+                notes.append(_renamed_note(template, query, row))
+            elif row.removed:
+                paths.append(root / row.old)
+                notes.append(_removed_note(row))
+        # New names, in homes that hold the old ones (silent: the query is current)
+        if not paths:
+            paths = [
+                root / row.old
+                for row in renames.matching_new(query)
+                if _present(root / row.old) and not _present(root / row.new)
+            ]
+        # 2.0 tables, downloaded on demand by homes that have not migrated
+        if not paths:
+            paths = [
+                root / p
+                for p in self.cache.v2_only
+                if not _present(root / p) and match_entities(path_entities(p), query)
+            ]
+        return sorted(set(paths)), notes
 
     def get(self, template, raise_empty=False, **kwargs) -> list[Path]:
         """
@@ -229,7 +293,8 @@ class TemplateFlowClient:
 
         """
         # List files available
-        out_file = self.ls(template, **kwargs)
+        out_file, notes = self._ls(template, kwargs)
+        _warn_aliases(notes)
 
         if raise_empty and not out_file:
             raise Exception('No results found')
@@ -241,8 +306,9 @@ class TemplateFlowClient:
         dl_missing = [p for p in out_file if not p.is_file()]
         if self.cache.config.use_datalad and dl_missing:
             for filepath in dl_missing:
-                _datalad_get(self.cache.config, filepath)
-                dl_missing.remove(filepath)
+                with suppress(Exception):  # S3 is the fallback
+                    _datalad_get(self.cache.config, filepath)
+            dl_missing = [p for p in dl_missing if not p.is_file()]
 
         # Fall-back to S3 if some files are still missing
         s3_missing = [p for p in out_file if p.is_file() and p.stat().st_size == 0]
@@ -253,7 +319,7 @@ class TemplateFlowClient:
 
         if not_fetched:
             msg = 'Could not fetch template files: {}.'.format(', '.join(not_fetched))
-            if dl_missing and not self.cache.config.use_datalad:
+            if any(p.is_symlink() for p in dl_missing) and not self.cache.config.use_datalad:
                 msg += f"""\
     The $TEMPLATEFLOW_HOME folder {self.cache.config.root} seems to contain an initiated DataLad \
     dataset, but the environment variable $TEMPLATEFLOW_USE_DATALAD is not \
@@ -330,8 +396,44 @@ class TemplateFlowClient:
 
         # Ensure that template is installed and file is available
         if not filepath.is_file():
-            _datalad_get(filepath)
+            self._fetch(filepath)
         return loads(filepath.read_text())
+
+    def get_atlas_metadata(self, template, atlas) -> dict:
+        """
+        Fetch the description of one atlas of a template.
+
+        TemplateFlow 2.0 describes each atlas of a template in
+        ``tpl-<template>/atlas-<atlas>_description.json``. Homes that have not migrated
+        to the 2.0 names download it on first use.
+
+        Parameters
+        ----------
+        template : str
+            A template identifier (e.g., ``MNI152NLin2009cAsym``).
+        atlas : str
+            An atlas label (e.g., ``Schaefer2018``).
+
+        """
+        self.cache.ensure()
+        filepath = self.cache.config.root / f'tpl-{template}' / f'atlas-{atlas}_description.json'
+        if not filepath.is_file() or filepath.stat().st_size == 0:
+            try:
+                self._fetch(filepath)
+            except RuntimeError as exc:
+                raise ValueError(
+                    f'No description of atlas <{atlas}> for template <{template}>.'
+                ) from exc
+        return loads(filepath.read_text())
+
+    def _fetch(self, filepath: Path) -> None:
+        """Download one file of the Archive into the home."""
+        if self.cache.config.use_datalad:
+            with suppress(Exception):  # S3 is the fallback
+                _datalad_get(self.cache.config, filepath)
+            if filepath.is_file():
+                return
+        _s3_get(self.cache.config, filepath)
 
     def get_citations(self, template, bibtex=False) -> list[str]:
         """
@@ -393,8 +495,10 @@ def _s3_get(config: CacheConfig, filepath: Path) -> None:
     total_size = int(r.headers.get('content-length', 0))
     block_size = 1024
     wrote = 0
-    if not filepath.is_file():
+    if filepath.is_symlink():  # e.g., an annexed file of a DataLad home
         filepath.unlink()
+    # Removed files and 2.0 tables may not have a stub in the home
+    filepath.parent.mkdir(parents=True, exist_ok=True)
 
     with filepath.open('wb') as f:
         with tqdm(total=total_size, unit='B', unit_scale=True) as t:
@@ -405,6 +509,37 @@ def _s3_get(config: CacheConfig, filepath: Path) -> None:
 
     if total_size != 0 and wrote != total_size:
         raise RuntimeError('ERROR, something went wrong')
+
+
+def _present(path: Path) -> bool:
+    """Whether the home holds a name (annexed files of DataLad homes may be broken links)."""
+    return os.path.lexists(path)
+
+
+def _renamed_note(template, query: dict, row) -> str:
+    replacement = replacement_query(query, path_entities(row.old), path_entities(row.new))
+    return f'{row.old} is now {row.new}. Query it with {format_query(template, replacement)}.'
+
+
+def _removed_note(row) -> str:
+    return f'{row.old} was removed from the Archive; S3 serves it until templateflow 27.0.'
+
+
+def _warn_aliases(notes: list[str], limit: int = 3) -> None:
+    """One warning per query, pointing at the caller of ``ls()`` or ``get()``."""
+    if not notes:
+        return
+    from warnings import warn
+
+    lines = notes[:limit]
+    if len(notes) > limit:
+        lines.append(f'... and {len(notes) - limit} more.')
+    warn(
+        'This query found files by names TemplateFlow no longer uses, which stop '
+        'working in templateflow 27.0:\n  ' + '\n  '.join(lines),
+        TemplateFlowAliasWarning,
+        stacklevel=3,
+    )
 
 
 def _to_bibtex(doi: str, template: str, timeout: float) -> str:

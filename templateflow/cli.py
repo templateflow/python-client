@@ -95,6 +95,8 @@ def config():
     TEMPLATEFLOW_HOME={CONFIG.root}
     TEMPLATEFLOW_USE_DATALAD={'on' if CONFIG.use_datalad else 'off'}
     TEMPLATEFLOW_AUTOUPDATE={'on' if CONFIG.autoupdate else 'off'}
+
+Home layout: {CACHE.generation}
 """)
 
 
@@ -119,15 +121,28 @@ def wipe():
 
 
 @main.command()
-@click.option('--local', is_flag=True)
+@click.option('--local', is_flag=True, help='Use the skeleton bundled with the client.')
 @click.option('--overwrite/--no-overwrite', default=True)
-def update(local, overwrite):
+@click.option(
+    '--migrate',
+    is_flag=True,
+    help=(
+        'Move a home created by templateflow 25.x or older to the TemplateFlow 2.0 names: '
+        'stubs of old names are removed, and downloaded files move to their new names. '
+        'Older clients sharing the home lose the old names until they update it.'
+    ),
+)
+def update(local, overwrite, migrate):
     """Update the local TemplateFlow Archive."""
     from templateflow.conf import update as _update
 
+    try:
+        updated = _update(local=local, overwrite=overwrite, migrate=migrate)
+    except RuntimeError as exc:
+        raise click.ClickException(str(exc)) from exc
     click.echo(
         f'Successfully updated local TemplateFlow Archive: {CONFIG.root}.'
-        if _update(local=local, overwrite=overwrite)
+        if updated
         else 'TemplateFlow Archive not updated.'
     )
 
