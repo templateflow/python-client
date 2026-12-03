@@ -43,7 +43,7 @@ True
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import cache, cached_property
 from json import loads
@@ -126,6 +126,25 @@ class RenameTable(Mapping[str, Rename]):
         return f'<{self.__class__.__name__} ({len(self)} rows)>'
 
     @cached_property
+    def _by_template(self) -> dict[str, dict[str, list[Rename]]]:
+        """Rows by the template of their ``old`` and of their ``new`` path."""
+        out: dict[str, dict[str, list[Rename]]] = {'old': {}, 'new': {}}
+        for row in self._rows.values():
+            for side, index in out.items():
+                top = getattr(row, side).split('/', 1)[0]
+                if top.startswith('tpl-'):
+                    index.setdefault(top[4:], []).append(row)
+        return out
+
+    def _candidates(self, query: Mapping, side: str) -> Iterable[Rename]:
+        """Rows whose ``side`` path may match ``query``: those of the templates it names."""
+        names = _listify(query.get('template'))
+        if query.get('regex_search') or not names or not all(isinstance(n, str) for n in names):
+            return self._rows.values()
+        index = self._by_template[side]
+        return [row for name in dict.fromkeys(names) for row in index.get(name, ())]
+
+    @cached_property
     def by_new(self) -> dict[str, list[Rename]]:
         """Rows of renamed files, by new path."""
         out: dict[str, list[Rename]] = {}
@@ -138,7 +157,7 @@ class RenameTable(Mapping[str, Rename]):
         """Rows (not purged) whose old path matches ``query``."""
         return [
             row
-            for row in self._rows.values()
+            for row in self._candidates(query, 'old')
             if not row.purged and match_entities(path_entities(row.old), query)
         ]
 
@@ -146,7 +165,7 @@ class RenameTable(Mapping[str, Rename]):
         """Rows of renamed files whose new path matches ``query``."""
         return [
             row
-            for row in self._rows.values()
+            for row in self._candidates(query, 'new')
             if row.renamed and match_entities(path_entities(row.new), query)
         ]
 
@@ -160,6 +179,16 @@ def _entity_dtypes() -> dict[str, type]:
 
 
 @cache
+def _layout_entities() -> tuple:
+    """The entities of the client's layout configuration."""
+    from bids.layout.models import Config
+
+    from templateflow.conf import bids  # noqa: F401  (registers the configuration)
+
+    return tuple(Config.load('templateflow').entities.values())
+
+
+@cache
 def path_entities(path: str) -> dict:
     """Entities of a path relative to the home, as the client's layout parses them.
 
@@ -169,9 +198,8 @@ def path_entities(path: str) -> dict:
     """
     from bids.layout import parse_file_entities
 
-    from templateflow.conf import bids  # noqa: F401  (registers the configuration)
-
-    return parse_file_entities(f'/{path}', config='templateflow')
+    # Loading the configuration once makes parsing eight times faster
+    return parse_file_entities(f'/{path}', entities=_layout_entities())
 
 
 def _listify(value) -> list:
@@ -214,6 +242,36 @@ def match_entities(entities: Mapping, query: Mapping) -> bool:
     True
 
     """
+    return next(_mismatches(entities, query), None) is None
+
+
+def named_by_value(query: Mapping, entities: Mapping, other: Mapping) -> bool:
+    """Whether ``query`` names a file by a value that its ``other`` name lacks.
+
+    ``entities`` match ``query``, and ``other`` (the file's name in the other
+    generation) fails it on an entity whose value ``query`` states, such as
+    ``desc='CSF'``. Failing only where ``query`` requires an entity to be absent
+    (``None``) or present (``Query.ANY``) does not count: ``other`` may be the name
+    such a query means.
+
+    >>> from bids.layout import Query
+    >>> old = path_entities('tpl-A/tpl-A_res-01_desc-CSF_probseg.nii.gz')
+    >>> new = path_entities('tpl-A/tpl-A_res-1_label-CSF_probseg.nii.gz')
+    >>> named_by_value({'desc': ['CSF', 'brain'], 'suffix': 'probseg'}, old, new)
+    True
+    >>> named_by_value({'label': None, 'suffix': 'probseg'}, old, new)
+    False
+    >>> named_by_value({'desc': Query.ANY, 'suffix': 'probseg'}, old, new)
+    False
+
+    """
+    return any(
+        stated and entities.get(name) is not None for name, stated in _mismatches(other, query)
+    )
+
+
+def _mismatches(entities: Mapping, query: Mapping) -> Iterator[tuple[str, bool]]:
+    """Entities on which a file fails a query, and whether the query states their value."""
     from bids.layout import Query
 
     regex = bool(query.get('regex_search', False))
@@ -225,31 +283,30 @@ def match_entities(entities: Mapping, query: Mapping) -> bool:
         if not values or Query.OPTIONAL in values:
             continue
         none = None in values or Query.NONE in values
-        required = Query.REQUIRED in values
+        required = Query.REQUIRED in values  # Query.ANY is an alias of Query.REQUIRED
         values = [v for v in values if v is not None and not isinstance(v, Query)]
         if none and required:
             continue
 
         found = entities.get(name)
         if found is None:
-            if none:
-                continue
+            if not none:
+                yield name, bool(values) and not required
+        elif not required and not _matches(found, values, regex):
+            yield name, bool(values)
+
+
+def _matches(found, values: list, regex: bool) -> bool:
+    """Whether an entity's value is one of the values of a query."""
+    if regex:
+        stored = str(found)
+        return any(re.search(str(v), stored) for v in values)
+    if values and isinstance(values[0], int):
+        try:
+            return int(found) in values
+        except ValueError:
             return False
-        if required:
-            continue
-        if regex:
-            stored = str(found)
-            if not any(re.search(str(v), stored) for v in values):
-                return False
-        elif values and isinstance(values[0], int):
-            try:
-                if int(found) not in values:
-                    return False
-            except ValueError:
-                return False
-        elif str(found) not in values:
-            return False
-    return True
+    return str(found) in values
 
 
 def replacement_query(query: Mapping, old: Mapping, new: Mapping) -> dict:

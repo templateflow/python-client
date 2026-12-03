@@ -35,6 +35,7 @@ from templateflow.conf.renames import (
     TemplateFlowAliasWarning,
     format_query,
     match_entities,
+    named_by_value,
     path_entities,
     replacement_query,
 )
@@ -169,6 +170,9 @@ class TemplateFlowClient:
         :class:`~templateflow.conf.renames.TemplateFlowAliasWarning` that gives the
         query to use instead (old names stop working in templateflow 27.0). In homes
         that have not migrated yet, queries with the new names find the old files.
+        A query that finds files by the home's own names adds renamed files only when it
+        names them by a value (``desc='CSF'``), not through an entity it requires absent
+        (``None``) or present (``Query.ANY``).
 
         """
         paths, notes = self._ls(template, kwargs)
@@ -178,6 +182,7 @@ class TemplateFlowClient:
     def _ls(self, template, kwargs) -> tuple[list[Path], list[str]]:
         """Files matching a query, and notes on the old names it used."""
         from bids.layout import Query
+        from bids.utils import natural_sort
 
         # Normalize extensions to always have leading dot
         if 'extension' in kwargs:
@@ -208,23 +213,36 @@ class TemplateFlowClient:
                 paths.append(path)
                 notes.append(f'{row.old} was removed from the Archive and S3 no longer serves it.')
 
-        if paths or not renames and self.cache.generation != 'legacy':
+        if not renames and (paths or self.cache.generation != 'legacy'):
             return paths, notes
+
+        # A query that found files is read in the home's names: it also finds renamed
+        # files only when it names them by a value of their other name (desc='CSF'),
+        # never through an entity it requires absent (None) or present (Query.ANY).
+        found = bool(paths)
 
         # Old names (warn) and removed files (served from S3 until 27.0)
         for row in renames.matching_old(query):
             if row.renamed and _present(root / row.new):
-                paths.append(root / row.new)
-                notes.append(_renamed_note(template, query, row))
-            elif row.removed:
+                if not found or named_by_value(
+                    query, path_entities(row.old), path_entities(row.new)
+                ):
+                    paths.append(root / row.new)
+                    notes.append(_renamed_note(template, query, row))
+            elif row.removed and not found:
                 paths.append(root / row.old)
                 notes.append(_removed_note(row))
         # New names, in homes that hold the old ones (silent: the query is current)
-        if not paths:
-            paths = [
+        if found or not paths:
+            paths += [
                 root / row.old
                 for row in renames.matching_new(query)
-                if _present(root / row.old) and not _present(root / row.new)
+                if _present(root / row.old)
+                and not _present(root / row.new)
+                and (
+                    not found
+                    or named_by_value(query, path_entities(row.new), path_entities(row.old))
+                )
             ]
         # 2.0 tables, downloaded on demand by homes that have not migrated
         if not paths:
@@ -233,7 +251,7 @@ class TemplateFlowClient:
                 for p in self.cache.v2_only
                 if not _present(root / p) and match_entities(path_entities(p), query)
             ]
-        return sorted(set(paths)), notes
+        return natural_sort(set(paths)), notes
 
     def get(self, template, raise_empty=False, **kwargs) -> list[Path]:
         """

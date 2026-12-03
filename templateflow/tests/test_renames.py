@@ -50,6 +50,30 @@ def test_table():
     assert len(table | newer) == len(table)
 
 
+@pytest.mark.parametrize(
+    'template', ['A', 'B', ['A', 'B'], ['B', 'B'], 'C', Query.ANY, None, '[AB]']
+)
+def test_rows_by_template(template):
+    """Rows are looked up by the templates a query names: same rows as a scan."""
+    rows = [*RENAMES, ('tpl-B/tpl-B_res-01_T1w.nii.gz', 'tpl-B/tpl-B_res-1_T1w.nii.gz')]
+    table = RenameTable.from_text(renames_tsv(rows))
+    regex = template == '[AB]'
+    for query in (
+        {'template': template, 'regex_search': regex},
+        {'template': template, 'suffix': 'T1w', 'regex_search': regex},
+    ):
+        assert {r.old for r in table.matching_old(query)} == {
+            r.old
+            for r in table.values()
+            if not r.purged and match_entities(path_entities(r.old), query)
+        }
+        assert {r.new for r in table.matching_new(query)} == {
+            r.new
+            for r in table.values()
+            if r.renamed and match_entities(path_entities(r.new), query)
+        }
+
+
 # Queries for the parity check: (template, filters)
 QUERIES = [
     ('MNI152NLin2009cAsym', {'suffix': 'T1w'}),
@@ -172,6 +196,29 @@ def test_old_query_in_v2_home(tmp_path):
     assert query(client, 'A', desc='WM', suffix='probseg') == ([], [])
 
 
+def test_old_value_beside_current_files(tmp_path):
+    """A query that finds current files adds the renamed files it names by an old value."""
+    home = v2_home(tmp_path / 'home')
+    for name in ('tpl-A_res-1_desc-brain_probseg.nii.gz', 'tpl-A_desc-brain_mask.nii.gz'):
+        (home / 'tpl-A' / name).write_bytes(b'')
+    client = client_for(home)
+
+    found, warned = query(client, 'A', desc=['CSF', 'brain'], suffix='probseg')
+    assert found == [
+        'tpl-A_res-1_desc-brain_probseg.nii.gz',
+        'tpl-A_res-1_label-CSF_probseg.nii.gz',
+    ]
+    assert len(warned) == 1
+    assert "ls('A', suffix='probseg', label='CSF')" in warned[0]
+
+    # Entities required absent or present are read in current names: no warnings
+    current = (['tpl-A_res-1_desc-brain_probseg.nii.gz'], [])
+    assert query(client, 'A', label=None, suffix='probseg') == current
+    assert query(client, 'A', desc=Query.ANY, suffix='probseg') == current
+    # Removed files are served to queries that find nothing else
+    assert query(client, 'A', suffix='mask') == (['tpl-A_desc-brain_mask.nii.gz'], [])
+
+
 def test_warning_points_at_caller(tmp_path):
     client = client_for(v2_home(tmp_path / 'home'))
     with pytest.warns(TemplateFlowAliasWarning) as caught:
@@ -206,6 +253,10 @@ def test_new_query_in_legacy_home(tmp_path):
             'tpl-A_res-01_desc-CSF_probseg.nii.gz'
         ]
         assert names(client.ls('A', resolution=1, suffix='T1w')) == ['tpl-A_res-01_T1w.nii.gz']
+        assert names(client.ls('A', label=Query.ANY, suffix='probseg')) == [
+            'tpl-A_res-01_desc-CSF_probseg.nii.gz',
+            'tpl-A_res-01_desc-GM_probseg.nii.gz',
+        ]
 
     # Old queries find the old names, and warn: they break after migrating
     found, warned = query(client, 'A', desc='CSF', suffix='probseg')
@@ -214,6 +265,23 @@ def test_new_query_in_legacy_home(tmp_path):
 
     # A purged stub cannot be downloaded: not listed
     assert query(client, 'A', desc='bad', suffix='mask') == ([], [])
+
+
+def test_current_value_beside_old_files(tmp_path):
+    """In legacy homes, current values add old files to what a query finds."""
+    home = legacy_home(tmp_path / 'home')
+    (home / 'tpl-A' / 'tpl-A_res-01_label-WM_probseg.nii.gz').write_bytes(b'')
+    client = client_for(home)
+
+    assert query(client, 'A', label=['CSF', 'WM'], suffix='probseg') == (
+        ['tpl-A_res-01_desc-CSF_probseg.nii.gz', 'tpl-A_res-01_label-WM_probseg.nii.gz'],
+        [],
+    )
+    # Entities required present are read in the home's names
+    assert query(client, 'A', label=Query.ANY, suffix='probseg') == (
+        ['tpl-A_res-01_label-WM_probseg.nii.gz'],
+        [],
+    )
 
 
 def test_both_names_in_legacy_home(tmp_path):
