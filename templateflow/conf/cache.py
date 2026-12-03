@@ -104,7 +104,10 @@ class DataladManager:
 
         print('Updating TEMPLATEFLOW_HOME using DataLad ...')
         try:
-            update(dataset=path, recursive=True, merge=True)
+            # Fetch from origin only, which the update merges from: without a sibling,
+            # DataLad also fetches from every other remote, such as GIN (gin-src),
+            # and fails when one of them does
+            update(dataset=path, sibling='origin', recursive=True, merge=True)
         except Exception as e:  # noqa: BLE001
             warn(
                 f"Error updating TemplateFlow's home directory (using DataLad): {e}",

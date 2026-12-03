@@ -163,3 +163,21 @@ def test_layout_errors(monkeypatch):
         m.setattr(builtins, '__import__', mock_import)
         with pytest.raises(ImportError):
             myfunc()
+
+
+def test_datalad_update_fetches_origin(monkeypatch, tmp_path):
+    """DataLad homes fetch from origin only: other siblings, such as GIN, may refuse."""
+    import sys
+    from types import ModuleType
+
+    from templateflow.conf.cache import DataladManager
+
+    calls = []
+    api = ModuleType('datalad.api')
+    api.update = lambda **kwargs: calls.append(kwargs)
+    monkeypatch.setitem(sys.modules, 'datalad', ModuleType('datalad'))
+    monkeypatch.setitem(sys.modules, 'datalad.api', api)
+
+    manager = DataladManager(source='https://github.com/templateflow/templateflow.git')
+    assert manager.update(tmp_path, local=False, overwrite=True, silent=True, timeout=10)
+    assert calls == [{'dataset': tmp_path, 'sibling': 'origin', 'recursive': True, 'merge': True}]
