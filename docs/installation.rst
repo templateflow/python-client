@@ -18,18 +18,21 @@ You should see the version number.
 
 Settings
 --------
-``TemplateFlowClient`` is the central entry point for configuring how the
-archive is cached and updated.  Each constructor argument mirrors an
-environment variable (when available) and exposes its live value through the
-metadata descriptors defined in :mod:`templateflow.conf`.
+Each :class:`~templateflow.client.TemplateFlowClient` takes its settings as
+arguments, and three of them have an environment variable that sets their
+default.
+``templateflow.api``, the command-line interface and the helpers of
+:mod:`templateflow.conf` share one default client, configured from these
+variables only; :mod:`templateflow.conf` exposes its settings as the attributes
+in the last column.
 
-.. list-table:: ``TemplateFlowClient`` configuration
+.. list-table:: ``TemplateFlowClient`` settings
    :header-rows: 1
 
    * - Argument
      - Environment variable
      - Default
-     - Metadata descriptor
+     - Default client's value
    * - ``root``
      - ``TEMPLATEFLOW_HOME``
      - ``platformdirs.user_cache_dir('templateflow')`` (e.g., ``~/.cache/templateflow``)
@@ -40,7 +43,7 @@ metadata descriptors defined in :mod:`templateflow.conf`.
      - ``templateflow.conf.TF_USE_DATALAD``
    * - ``autoupdate``
      - ``TEMPLATEFLOW_AUTOUPDATE``
-     - ``True``
+     - ``True`` (currently has no effect)
      - ``templateflow.conf.TF_AUTOUPDATE``
    * - ``timeout``
      - *(none)*
@@ -55,13 +58,15 @@ metadata descriptors defined in :mod:`templateflow.conf`.
      - ``https://templateflow.s3.amazonaws.com``
      - ``templateflow.conf.TF_S3_ROOT``
 
+A client created with other arguments leaves these attributes unchanged:
+read its own settings from ``client.cache.config``.
+
 Cache location
 ~~~~~~~~~~~~~~
-The client stores downloads in a writable cache that defaults to the
-platform-specific ``TEMPLATEFLOW_HOME`` directory.  You can point the CLI to a
-different location by exporting the environment variable before invoking any
-command; the current value is always available through
-``templateflow.conf.TF_HOME``.
+The client stores downloads in a writable folder, the TemplateFlow home, which
+defaults to the platform's cache directory.
+Point ``templateflow.api`` and the command-line interface to another folder by
+exporting ``TEMPLATEFLOW_HOME`` before they start:
 
 .. code-block:: console
 
@@ -75,16 +80,13 @@ command; the current value is always available through
    client = TemplateFlowClient(root="/data/templateflow")
    print(client.cache.config.root)
 
-If you switch between cache locations, wipe the previous cache (``templateflow
-wipe`` or :func:`templateflow.conf.wipe`) to avoid mixing S3 and DataLad
-layouts.
-
 DataLad mode
 ~~~~~~~~~~~~
-Two backends are available: a lightweight S3 mirror and a DataLad dataset.
-Setting ``TEMPLATEFLOW_USE_DATALAD=on`` switches the CLI into DataLad mode
-(automatically falling back to S3 if DataLad is missing).  The active backend
-can be inspected via ``templateflow.conf.TF_USE_DATALAD``.
+Two backends are available: direct download from Amazon S3 (the default) and a
+DataLad dataset.
+Setting ``TEMPLATEFLOW_USE_DATALAD=on`` switches ``templateflow.api`` and the
+command-line interface into DataLad mode (they fall back to direct download if
+DataLad is not installed), and ``templateflow config`` shows the mode in use.
 
 .. code-block:: console
 
@@ -99,22 +101,21 @@ can be inspected via ``templateflow.conf.TF_USE_DATALAD``.
    client.cache.ensure()
    print(client.cache.config.use_datalad)
 
-When switching from the default S3 mode to DataLad, start with an empty cache
-directory (for example by deleting ``$TEMPLATEFLOW_HOME``) so that git-annex can
-initialise cleanly.
+The client installs the DataLad dataset only into an empty or missing home
+folder.
+To switch an existing home from direct download to DataLad, delete it first,
+with ``templateflow wipe`` while still in direct-download mode (in DataLad mode
+it deletes nothing) or with ``rm -r``.
 
-S3 origins
-~~~~~~~~~~
-S3-backed installations download assets from the ``s3_root`` mirror referenced
-in the configuration.  The CLI always reports the active mirror through the
-``templateflow.conf.TF_S3_ROOT`` descriptor.
+Mirrors and DataLad sources
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In direct-download mode, files are downloaded from ``s3_root``.
+The default client's mirror is ``templateflow.conf.TF_S3_ROOT``:
 
 .. code-block:: console
 
-   $ python - <<'PY'
-   from templateflow.conf import TF_S3_ROOT
-   print(TF_S3_ROOT)
-   PY
+   $ python -c "from templateflow.conf import TF_S3_ROOT; print(TF_S3_ROOT)"
+   https://templateflow.s3.amazonaws.com
 
 .. code-block:: python
 
@@ -123,28 +124,33 @@ in the configuration.  The CLI always reports the active mirror through the
    mirror = TemplateFlowClient(s3_root="https://my-mirror.s3.amazonaws.com")
    print(mirror.cache.config.s3_root)
 
-To use a custom DataLad remote, pass ``origin=...`` when constructing the
-client and call :func:`templateflow.conf.update` to refresh the cache metadata.
+Skeletons (the Archive's lists of files) come from GitHub whatever ``s3_root``
+is: ``TEMPLATEFLOW_SKEL_URL`` replaces their base URL (see below).
 
-Autoupdates, timeouts, and cache metadata
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-Automatic cache refreshes are controlled by ``autoupdate``.  Disable them for
-air-gapped deployments with ``TEMPLATEFLOW_AUTOUPDATE=off`` or by creating the
-client with ``autoupdate=False``; the current flag is exported as
-``templateflow.conf.TF_AUTOUPDATE``.
+In DataLad mode, ``origin`` is the dataset a new home is installed from.
+An existing home keeps the source it was installed from, and updates from it.
 
-Network operations time out after 10 seconds by default.  Provide a different
-``timeout`` when constructing ``TemplateFlowClient`` and inspect the value via
-``templateflow.conf.TF_GET_TIMEOUT``.
+Updates, timeouts, and the index of the home
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+``autoupdate`` (``TEMPLATEFLOW_AUTOUPDATE``) is accepted, but currently has no
+effect.
+A new home is set up from the skeleton that comes with the client, without
+network access, and existing homes are not updated automatically: run
+``templateflow update`` (or :func:`templateflow.conf.update`) to follow the
+Archive.
 
-Whenever the cache contents change outside the client (for example, when
-switching mirrors or pulling updates with DataLad), rebuild the BIDS layout by
-calling :func:`templateflow.conf.update` or ``TemplateFlowClient.cache.update``.
-The layout object is exposed as ``templateflow.conf.TF_LAYOUT`` and is
-invalidated automatically whenever :func:`templateflow.conf.update` succeeds,
-ensuring that new metadata descriptors are reflected in subsequent queries.
+Network operations time out after 10 seconds by default.
+Pass another ``timeout`` to ``TemplateFlowClient``; the default client's value
+is ``templateflow.conf.TF_GET_TIMEOUT``.
 
-**TemplateFlow 2.0 file names**.
+Each client indexes its home folder the first time a query needs it
+(``templateflow.conf.TF_LAYOUT`` for the default client), and indexes it again
+after an update that changed the home.
+If the home changes by other means while a program runs (for example, a
+``datalad update`` run by hand), restart the program to see the changes.
+
+TemplateFlow 2.0 file names
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
 TemplateFlow 2.0 renames files to follow BIDS 1.11 (for example, ``desc-CSF_probseg``
 becomes ``label-CSF_probseg``), and records each rename in ``renames.tsv``.
 Since templateflow 26.0, new home folders hold the current names only.
@@ -166,7 +172,8 @@ files without warnings.
 ``TEMPLATEFLOW_SKEL_URL`` replaces the base URL the client downloads skeletons from
 (the list of file names of the Archive), for mirrors and tests.
 
-**Naming conventions**.
+Naming conventions
+~~~~~~~~~~~~~~~~~~
 Naming conventions for templates and atlases are available within the
 `Contributing section of the TemplateFlow website
 <https://www.templateflow.org/contributing/naming/>`__.
