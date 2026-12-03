@@ -21,9 +21,8 @@ Quickstart
     >>> client.get('MNI152NLin2009cAsym', atlas='HarvardOxford', suffix='probseg')
     [PosixPath('.../tpl-MNI152NLin2009cAsym_atlas-HarvardOxford_probseg.nii.gz')]
 
-Use :mod:`templateflow.api` when you need drop-in compatibility with older
-TemplateFlow helpers that expose top-level :func:`~templateflow.api.get` or
-:func:`~templateflow.api.ls` functions.
+Use ``templateflow.api`` when you need drop-in compatibility with older
+TemplateFlow helpers that expose top-level ``get()`` or ``ls()`` functions.
 
 Configuration reference
 -----------------------
