@@ -28,6 +28,10 @@ TemplateFlow 2.0 file names: the client reads the v2 skeleton and resolves old n
 * FIX: ``get()`` skipped files when DataLad fetched several at once, and failed for
   files without a stub in the home.
 * FIX: Network errors other than connection errors no longer break skeleton updates.
+* FIX: DataLad homes update from ``origin`` (GitHub) only: a template's GIN remote
+  refusing a fetch no longer makes ``update()`` fail.
+* FIX: In DataLad mode, ``templateflow wipe`` no longer asks for confirmation, nor
+  reports the home as wiped out: it deletes nothing there.
 * MAINT: A compatibility matrix (``tests/compat``, workflow *Compatibility*) runs the
   released clients and this one against an Archive before and after a renames table,
   in S3 and DataLad homes. It replays a proposed table before it is merged.
