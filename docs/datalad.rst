@@ -16,8 +16,8 @@ DataLad.
 
 .. note:: Drop down to raw DataLad when you need full control
 
-   Advanced workflows—such as pinning remotes, creating custom siblings, or
-   operating entirely offline—are better served by running DataLad commands
+   Advanced workflows, such as pinning remotes, creating custom siblings or
+   operating entirely offline, are better served by running DataLad commands
    directly.  In those scenarios leave ``use_datalad`` disabled in the client
    and use the instructions below to operate on the repository yourself.
 
