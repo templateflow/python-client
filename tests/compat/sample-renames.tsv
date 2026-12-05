@@ -5,4 +5,5 @@ tpl-MNI152Lin/tpl-MNI152Lin_desc-SPM12_res-02_T1w.nii.gz	tpl-MNI152Lin/tpl-MNI15
 tpl-MNI152Lin/tpl-MNI152Lin_desc-SPM12_res-02_PET.nii.gz	tpl-MNI152Lin/tpl-MNI152Lin_res-2_desc-SPM12_pet.nii.gz
 tpl-MNI152Lin/tpl-MNI152Lin_res-01_desc-head_mask.nii.gz	tpl-MNI152Lin/tpl-MNI152Lin_res-1_label-head_mask.nii.gz
 tpl-MNI152Lin/tpl-MNI152Lin_desc-SPM12_res-02_SPECT.nii.gz	n/a
+tpl-MNI152NLin2009cSym/tpl-MNI152NLin2009cSym_atlas-CerebA_dseg.tsv	n/a
 tpl-MNI152Lin/tpl-MNI152Lin_desc-SPM12_res-02_epi.nii.gz	purge

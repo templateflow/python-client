@@ -41,7 +41,8 @@ TemplateFlow 2.0 file names: the client reads the v2 skeleton and resolves old n
   in earlier releases.
 * MAINT: A compatibility matrix (``tests/compat``, workflow *Compatibility*) runs the
   released clients and this one against an Archive before and after a renames table,
-  in S3 and DataLad homes. It replays a proposed table before it is merged.
+  in S3 and DataLad homes. It replays a proposed table before it is merged, text files
+  included.
 * MAINT: The documentation builds on CircleCI again: Python 3.13, the ``doc`` extra
   instead of a conda environment, and pandoc for the notebooks.
 

@@ -9,9 +9,9 @@ breaks no released client that reads it through S3.
 ```text
 test_compat.py (pytest, the branch installed)
 ├── archive.py         the fixture Archive: names from the bundled v2 skeleton, made-up
-│                      content, annexed files as MD5E symlinks; skeletons built by the
-│                      real build-skeletons.py (templateflow/templateflow), before and
-│                      after the table
+│                      content for annexed files (MD5E symlinks), the bundled content of
+│                      text files; skeletons built by the real build-skeletons.py
+│                      (templateflow/templateflow), before and after the table
 ├── datalad_archive.py a one-template git-annex Archive for DataLad homes
 ├── server.py          local S3 (404 answers as S3 sends them) and skeleton URLs
 └── client processes   one uv environment per client (25.0.4, 25.1.2, branch)
@@ -82,3 +82,5 @@ does not exercise (no removed files, say) are skipped.
 The sample table renames `tpl-MNI152Lin` files as the 2.0 rules do: `res-01` to
 `res-1` (entities kept), entity order with `res` (kept), `PET` to `pet` and
 `desc-head` to `label-head` (entities changed), one removed file (`n/a`) and one purged.
+It also removes a text file, the CerebA lookup table of `tpl-MNI152NLin2009cSym` (`n/a`),
+as that template's migration does. Results compare the whole file (its sha256).

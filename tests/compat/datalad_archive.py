@@ -17,7 +17,7 @@ from collections import Counter
 from functools import partial
 from pathlib import Path
 
-from archive import GIT_ENV, KEYWORDS, content
+from archive import GIT_ENV, KEYWORDS
 
 TEXT = ('template_description.json', 'LICENSE', 'CHANGES')
 
@@ -41,13 +41,23 @@ def run(cwd: Path, *args: str, bin_dir: Path) -> str:
 
 
 class DataladArchive:
-    def __init__(self, work: Path, rows: list[tuple[str, str]], text: dict[str, bytes], bin_dir):
+    def __init__(
+        self,
+        work: Path,
+        rows: list[tuple[str, str]],
+        text: dict[str, bytes],
+        files: dict[str, bytes],
+        bin_dir,
+    ):
         """The rows of the :func:`busiest` template; ``text`` the Archive's text files;
-        ``bin_dir`` the folder with ``git-annex``."""
+        ``files`` the bytes of the rows' old paths, as S3 serves them before the table (made
+        up for annexed files, real for text files); ``bin_dir`` the folder with
+        ``git-annex``."""
         self.run = partial(run, bin_dir=bin_dir)
         self.template = template = busiest(rows)
         self.root = work / 'origin' / 'templateflow'
         self.rows = [(o, n) for o, n in rows if o.startswith(f'{template}/')]
+        self.contents = {old: files[old] for old, _ in self.rows}
         self.repo = self.root / template
         self.repo.mkdir(parents=True)
         self.run(self.root, 'git', 'init', '-q', '-b', 'master')
@@ -59,8 +69,8 @@ class DataladArchive:
         for name in TEXT:
             if f'{self.template}/{name}' in text:
                 (self.repo / name).write_bytes(text[f'{self.template}/{name}'])
-        for old, _ in self.rows:
-            (self.root / old).write_bytes(content(old))
+        for old, data in self.contents.items():
+            (self.root / old).write_bytes(data)
         self.run(self.repo, 'git', 'annex', 'add', '-q', '.')
         self.run(
             self.repo,

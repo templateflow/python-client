@@ -7,6 +7,7 @@ stand-in for S3 and the skeleton URLs (``server.py``) that serves a fixture Arch
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -194,7 +195,7 @@ def assert_found(result: dict, path: str, expected: bytes):
     assert result['error'] is None, result
     assert result['single'], result
     assert result['paths'] == [path], result
-    assert result['contents'][0] == expected.decode(), result
+    assert result['sha256'][0] == hashlib.sha256(expected).hexdigest(), result
 
 
 # Pinned clients: no update, the bundled skeleton ######################################
@@ -334,8 +335,9 @@ def datalad_archive(tmp_path, fixture, environments) -> DataladArchive:
         for path, data in fixture.files['before'].items()
         if path.count('/') == 1 and path.split('/', 1)[1] in TEXT
     }
+    files = {old: fixture.content('before', old) for old, _ in fixture.rows}
     bin_dir = environments('branch', datalad=True).parent
-    return DataladArchive(tmp_path / 'datalad', fixture.rows, text, bin_dir)
+    return DataladArchive(tmp_path / 'datalad', fixture.rows, text, files, bin_dir)
 
 
 def datalad_rows(archive_):
@@ -348,7 +350,7 @@ def install_and_update(client, datalad_archive) -> None:
     renamed_, removed_ = datalad_rows(datalad_archive)
     found = client.get(*(old for old, _ in renamed_ + removed_))
     for old, _ in renamed_ + removed_:
-        assert_found(found[old], old, archive.content(old))
+        assert_found(found[old], old, datalad_archive.contents[old])
     datalad_archive.apply()
     client.update()
 
@@ -361,10 +363,10 @@ def test_branch_datalad(fixture, server, client_for, datalad_archive):
     renamed_, removed_ = datalad_rows(datalad_archive)
     found = client.get(*(old for old, _ in renamed_ + removed_))
     for old, new in renamed_:
-        assert_found(found[old], new, archive.content(old))
+        assert_found(found[old], new, datalad_archive.contents[old])
         assert bool(found[old]['warnings']) is entities_change(old, new), found[old]
     for old, _ in removed_:
-        assert_found(found[old], old, archive.content(old))
+        assert_found(found[old], old, datalad_archive.contents[old])
         assert any('removed from the Archive' in w for w in found[old]['warnings'])
 
 
@@ -378,7 +380,7 @@ def test_released_datalad(fixture, server, client_for, datalad_archive, name):
     need(rows, 'renames that keep the entities')
     found = client.get(*(old for old, _ in rows))
     for old, new in rows:
-        assert_found(found[old], new, archive.content(old))
+        assert_found(found[old], new, datalad_archive.contents[old])
 
 
 @pytest.mark.xfail(
