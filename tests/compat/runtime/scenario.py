@@ -18,6 +18,7 @@ home is created from the skeleton bundled with the client. Operations:
 Only uses the API that every client in the matrix has (25.0 and later).
 """
 
+import hashlib
 import json
 import sys
 import warnings
@@ -60,6 +61,10 @@ def op_get(path):
         'paths': [Path(p).relative_to(root).as_posix() for p in paths],
         'contents': [
             Path(p).read_bytes()[:200].decode(errors='replace') if Path(p).is_file() else None
+            for p in paths
+        ],
+        'sha256': [
+            hashlib.sha256(Path(p).read_bytes()).hexdigest() if Path(p).is_file() else None
             for p in paths
         ],
         'warnings': [
