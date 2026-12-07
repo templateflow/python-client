@@ -11,6 +11,8 @@ States (what the local S3 and the skeleton URLs serve):
 
 ``before``
     The Archive as it is; S3 holds every file and the old names of ``renames.tsv``.
+    A file that ``renames.tsv`` freezes (``n/a``) is in an earlier commit of its
+    template, with the bytes the bundled legacy skeleton lists under its old name.
 ``after``
     The table applied as the template action does: ``git mv`` in the template,
     rows appended to ``renames.tsv``, every old S3 key kept (removed files too), purged
@@ -115,16 +117,36 @@ class Archive:
         self.files: dict[str, bytes] = {}  # path -> content
         self.annexed: set[str] = set()
 
-    def add(self, files: dict[str, bytes], annexed: set[str], root_files: dict[str, bytes]):
+    def add(
+        self,
+        files: dict[str, bytes],
+        annexed: set[str],
+        root_files: dict[str, bytes],
+        frozen: dict[str, bytes] | None = None,
+    ):
+        """Commit ``files`` in their templates. ``frozen`` files (``n/a`` rows of the
+        Archive's ``renames.tsv``) go in an earlier commit, removed by the next one:
+        ``build-skeletons.py`` keeps their old names with their last version."""
+        frozen = frozen or {}
         by_template: dict[str, list[str]] = {}
-        for path in files:
+        for path in [*files, *frozen]:
             by_template.setdefault(path.split('/', 1)[0], []).append(path)
         for template, paths in sorted(by_template.items()):
             repo = self.root / template
             repo.mkdir()
             git(repo, 'init', '-q', '-b', 'master')
+            old = [p for p in paths if p in frozen]
+            if old:
+                for path in old:
+                    self._write(path, frozen[path], path in annexed)
+                self._commit(template)
+                for path in old:
+                    (self.root / path).unlink()
+                    del self.files[path]
+                    self.annexed.discard(path)
             for path in paths:
-                self._write(path, files[path], path in annexed)
+                if path in files:
+                    self._write(path, files[path], path in annexed)
             self._commit(template)
         for name, data in root_files.items():
             (self.root / name).write_bytes(data)
@@ -214,13 +236,23 @@ def build(
         else:
             files[path] = data
     root_files = {n: d for n, d in skeleton.items() if '/' not in n and n.endswith('.tsv')}
+    canaries = read_rows(root_files.get('renames.tsv', b'old_path\tnew_path\n').decode())
+    # Files the Archive froze (n/a rows) keep their old names and last bytes in the
+    # legacy skeleton: the bundled one has them (an empty stub when annexed)
+    legacy = skeleton_files(legacy_zip)
+    frozen = {}
+    for old, new in canaries:
+        if new == 'n/a' and old in legacy and old not in files:
+            if legacy[old]:
+                frozen[old] = legacy[old]
+            else:
+                frozen[old], annexed = content(old), annexed | {old}
 
     archive = Archive(work / 'archive')
-    archive.add(files, annexed, root_files)
+    archive.add(files, annexed, root_files, frozen)
     before_out, after_out = work / 'before', work / 'after'
     build_skeletons(script, archive.root, before_out, legacy_zip)
     before = dict(archive.files)
-    canaries = read_rows(root_files.get('renames.tsv', b'old_path\tnew_path\n').decode())
 
     archive.apply(rows)
     build_skeletons(
@@ -238,7 +270,10 @@ def build(
         for old, new in table:
             if new == 'purge':
                 continue
-            keys[old] = current[new] if new in current else before.get(old, content(old))
+            if new in current:
+                keys[old] = current[new]
+            else:
+                keys[old] = before.get(old, frozen.get(old, content(old)))
         return keys
 
     s3_before = {**before, **old_keys(canaries, before)}
