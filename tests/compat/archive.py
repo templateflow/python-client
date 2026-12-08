@@ -194,7 +194,7 @@ class Archive:
         text = table.read_text() if table.exists() else 'old_path\tnew_path\n'
         table.write_text(text + ''.join(f'{old}\t{new}\n' for old, new in rows))
         git(self.root, 'add', 'renames.tsv')
-        git(self.root, 'commit', '-q', '-m', 'after')
+        git(self.root, 'commit', '-q', '--allow-empty', '-m', 'after')
 
 
 def skeleton_files(zip_path: Path) -> dict[str, bytes]:
@@ -237,6 +237,11 @@ def build(
             files[path] = data
     root_files = {n: d for n, d in skeleton.items() if '/' not in n and n.endswith('.tsv')}
     canaries = read_rows(root_files.get('renames.tsv', b'old_path\tnew_path\n').decode())
+    # Rows the Archive's renames.tsv already holds were applied when an earlier change of
+    # their template merged (the template action records a row once): they serve as
+    # canaries like the others, and only the remaining rows are replayed
+    applied = set(canaries)
+    rows = [row for row in rows if row not in applied]
     # Files the Archive froze (n/a rows) keep their old names and last bytes in the
     # legacy skeleton: the bundled one has them (an empty stub when annexed)
     legacy = skeleton_files(legacy_zip)

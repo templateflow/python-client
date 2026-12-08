@@ -48,13 +48,16 @@ def fixture(tmp_path_factory, builder) -> archive.Fixture:
     table = Path(os.getenv('TEMPLATEFLOW_COMPAT_RENAMES') or HERE / 'sample-renames.tsv')
     rows = archive.read_rows(table.read_text(), os.getenv('TEMPLATEFLOW_COMPAT_TEMPLATE'))
     conf = REPO / 'templateflow' / 'conf'
-    return archive.build(
+    built = archive.build(
         tmp_path_factory.mktemp('archive'),
         conf / 'templateflow-skel-v2.zip',
         conf / 'templateflow-skel.zip',
         rows,
         builder,
     )
+    if rows and not built.rows:
+        pytest.skip("every row of the table is in the Archive's renames.tsv: nothing to replay")
+    return built
 
 
 @pytest.fixture(scope='session')
@@ -181,7 +184,7 @@ def _known(rows, client):
 def need(rows, what: str):
     """Skip a test the table does not exercise (a replayed table may lack a kind)."""
     if not rows:
-        pytest.skip(f'the renames table has no {what}')
+        pytest.skip(f'the replayed rows have no {what}')
     return rows
 
 

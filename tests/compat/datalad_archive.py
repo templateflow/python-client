@@ -70,6 +70,7 @@ class DataladArchive:
             if f'{self.template}/{name}' in text:
                 (self.repo / name).write_bytes(text[f'{self.template}/{name}'])
         for old, data in self.contents.items():
+            (self.root / old).parent.mkdir(parents=True, exist_ok=True)
             (self.root / old).write_bytes(data)
         self.run(self.repo, 'git', 'annex', 'add', '-q', '.')
         self.run(
