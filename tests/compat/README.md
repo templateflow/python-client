@@ -76,8 +76,11 @@ TEMPLATEFLOW_COMPAT_RENAMES=path/to/.renames.tsv TEMPLATEFLOW_COMPAT_TEMPLATE=tp
 TEMPLATEFLOW_ARCHIVE_SCRIPTS=... python -m pytest -o addopts="" -rxXs tests/compat
 ```
 
-The table's old names must be in the skeleton bundled with this branch. Tests a table
-does not exercise (no removed files, say) are skipped.
+Rows that the Archive's `renames.tsv` already holds were applied when an earlier change
+of their template merged, and are not replayed: a template's `.renames.tsv` keeps all its
+rows. The old names of the other rows must be in the skeleton bundled with this branch.
+Tests the replayed rows do not exercise (no removed files, say) are skipped; when every
+row was applied before, all of them are.
 
 The sample table renames `tpl-MNI152Lin` files as the 2.0 rules do: `res-01` to
 `res-1` (entities kept), entity order with `res` (kept), `PET` to `pet` and
