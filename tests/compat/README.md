@@ -82,5 +82,10 @@ does not exercise (no removed files, say) are skipped.
 The sample table renames `tpl-MNI152Lin` files as the 2.0 rules do: `res-01` to
 `res-1` (entities kept), entity order with `res` (kept), `PET` to `pet` and
 `desc-head` to `label-head` (entities changed), one removed file (`n/a`) and one purged.
-It also removes a text file, the CerebA lookup table of `tpl-MNI152NLin2009cSym` (`n/a`),
-as that template's migration does. Results compare the whole file (its sha256).
+It also removes a text file, the brainnetome lookup table of `tpl-fsaverage` (`n/a`), as
+that template's migration does. Results compare the whole file (its sha256).
+
+Files the Archive already froze (`n/a` rows of its `renames.tsv`, such as the CerebA table
+of `tpl-MNI152NLin2009cSym`) go in an earlier commit of their template, with the bytes the
+bundled legacy skeleton lists: `build-skeletons.py` keeps their old names with the last
+version in the template's history.
