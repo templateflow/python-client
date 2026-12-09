@@ -93,6 +93,8 @@ QUERIES = [
     ('MNIInfant', {'cohort': ['1', 2], 'label': Query.NONE}),
     ('fsLR', {'hemi': 'L', 'density': '32k', 'suffix': 'sphere', 'space': None}),
     ('fsaverage', {'segmentation': 'aparc'}),
+    ('SUIT', {'stat': 'confidence'}),
+    ('SUIT', {'atlas': 'Buckner2011', 'stat': None, 'extension': '.nii.gz'}),
     ('fsaverage', {'atlas': 'Lausanne2018', 'scale': 2}),
     ('MNI152NLin6Asym', {'from': 'MNIInfant+10', 'mode': 'image'}),
     ('MNI152NLin6Asym', {'suffix': 'xfm', 'from': Query.ANY, 'extension': '.h5'}),

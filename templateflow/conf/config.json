@@ -48,6 +48,10 @@
             "pattern": "[_/\\\\]label-([a-zA-Z0-9+]+)"
         },
         {
+            "name": "stat",
+            "pattern": "[_/\\\\]stat-([a-zA-Z0-9]+)"
+        },
+        {
             "name": "desc",
             "pattern": "[_/\\\\]desc-([a-zA-Z0-9]+)"
         },

@@ -194,6 +194,8 @@ def path_entities(path: str) -> dict:
 
     >>> path_entities('tpl-A/cohort-1/tpl-A_cohort-1_res-01_T1w.nii.gz')
     {'template': 'A', 'cohort': 1, 'resolution': 1, 'suffix': 'T1w', 'extension': '.nii.gz'}
+    >>> path_entities('tpl-A/tpl-A_atlas-B_res-1_stat-confidence_statmap.nii.gz')['stat']
+    'confidence'
 
     """
     from bids.layout import parse_file_entities
