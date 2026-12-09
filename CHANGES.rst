@@ -23,7 +23,8 @@ TemplateFlow 2.0 file names: the client reads the v2 skeleton and resolves old n
   ``tpl-<template>/atlas-<atlas>_description.json``. Homes that have not migrated
   download the 2.0 tables (``atlases.tsv``, ``cohorts.tsv``) and atlas descriptions on
   first use.
-* Entities follow the TemplateFlow 2.0 rule set: new ``inversion`` (``inv-``),
+* Entities follow the TemplateFlow 2.0 rule set: new ``inversion`` (``inv-``) and
+  ``stat`` (``stat-``, maps of a statistic such as SUIT's Buckner2011 confidence maps),
   ``label`` accepts ``+``, and ``scale`` accepts letters.
 * ``TEMPLATEFLOW_SKEL_URL`` replaces the base URL of the skeletons.
 * FIX: ``get_metadata()`` called ``_datalad_get`` with the wrong arguments.
