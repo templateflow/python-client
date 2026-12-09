@@ -1,6 +1,6 @@
 """Run TemplateFlow client operations in the client's own environment; print JSON.
 
-Usage: python scenario.py '<json list of operations>'
+Usage: python scenario.py < ops.json  (a JSON list of operations on stdin)
 
 One process is one session of a user's program: the client is imported fresh, so a new
 home is created from the skeleton bundled with the client. Operations:
@@ -129,4 +129,4 @@ if __name__ == '__main__':
     home = Path(os.getenv('TEMPLATEFLOW_HOME', ''))
     if not (home.parent / MARKER).is_file():
         sys.exit(f'scenario.py refuses {home}: not a home of the compat matrix')
-    main(json.loads(sys.argv[1]))
+    main(json.loads(sys.stdin.read()))  # stdin: a list of ops can exceed one argument's limit
