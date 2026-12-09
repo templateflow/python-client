@@ -7,7 +7,8 @@ home is created from the skeleton bundled with the client. Operations:
 
 ``{"op": "get", "path": P}``
     ``api.get()`` with the query that names ``P``: every entity of ``P``, and ``None``
-    for the entities ``P`` lacks (as in ``desc=None``).
+    for the entities ``P`` lacks (as in ``desc=None``). The result gives the query: a
+    client leaves out the entities it does not know.
 ``{"op": "update", "local": false, "migrate": false}``
     ``templateflow.conf.update()``; ``migrate`` only for clients that have it.
 ``{"op": "files"}``
@@ -57,6 +58,7 @@ def op_get(path):
             out, error = None, f'{type(exc).__name__}: {exc}'
     paths = [] if out is None else [out] if isinstance(out, Path) else list(out)
     return {
+        'query': {'template': template, **query},
         'single': isinstance(out, Path),
         'paths': [Path(p).relative_to(root).as_posix() for p in paths],
         'contents': [

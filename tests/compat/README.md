@@ -82,6 +82,11 @@ rows. The old names of the other rows must be in the skeleton bundled with this 
 Tests the replayed rows do not exercise (no removed files, say) are skipped; when every
 row was applied before, all of them are.
 
+A client leaves out of its queries the entities it does not know: 25.x does not know
+`stat`, so its query for SUIT's `seg-17n_dseg` also names `seg-17n_stat-confidence_dseg`,
+and returns both. Where a released client's query names several files of the Archive
+before the table, the tests require the same files, with the same bytes, after it.
+
 The sample table renames `tpl-MNI152Lin` files as the 2.0 rules do: `res-01` to
 `res-1` (entities kept), entity order with `res` (kept), `PET` to `pet` and
 `desc-head` to `label-head` (entities changed), one removed file (`n/a`) and one purged.

@@ -194,8 +194,44 @@ def missed(result: dict) -> bool:
     return bool(result['error']) or any(c and 'NoSuchKey' in c for c in result['contents'])
 
 
-def assert_found(result: dict, path: str, expected: bytes):
+def named(result: dict, files: dict[str, bytes], path: str) -> list[str]:
+    """The files of ``path``'s template in ``files`` that the client's query names.
+
+    A released client leaves out of its query the entities it does not know (25.x:
+    ``stat``), so its query for one file can name others too: SUIT's Buckner2011
+    ``seg-17n_dseg`` and ``seg-17n_stat-confidence_dseg``.
+    """
+    from templateflow.conf.renames import path_entities
+
+    query = result.get('query') or {}
+    folder = path.split('/', 1)[0] + '/'
+    out = []
+    for candidate in files:
+        if not candidate.startswith(folder):
+            continue
+        found = path_entities(candidate)
+        if all(
+            k not in found if v is None else str(found.get(k)) == str(v) for k, v in query.items()
+        ):
+            out.append(candidate)
+    return sorted(out)
+
+
+def assert_found(result: dict, path: str, expected: bytes, files: dict | None = None):
+    """The client found ``path``, with content ``expected``.
+
+    With ``files`` (path to content, the Archive the client saw before the table), a query
+    that also names other files of it finds them all, as it did before: the table must not
+    change what a client gets, even where the client cannot tell files apart.
+    """
     assert result['error'] is None, result
+    twins = [p for p in named(result, files, path) if p != path] if files else []
+    if twins:
+        want = {path: expected, **{p: files[p] for p in twins}}
+        assert sorted(result['paths']) == sorted(want), result
+        for found, sha in zip(result['paths'], result['sha256'], strict=True):
+            assert sha == hashlib.sha256(want[found]).hexdigest(), result
+        return
     assert result['single'], result
     assert result['paths'] == [path], result
     assert result['sha256'][0] == hashlib.sha256(expected).hexdigest(), result
@@ -212,7 +248,7 @@ def test_pinned(fixture, server, client_for, name):
     rows = need(renamed(fixture, client) + removed(fixture, client), f'names {name} knows')
     found = client.get(*(old for old, _ in rows))
     for old, _ in rows:
-        assert_found(found[old], old, fixture.content('before', old))
+        assert_found(found[old], old, fixture.content('before', old), fixture.files['before'])
     for old, result in client.get(*(o for o, _ in purged(fixture, client))).items():
         assert missed(result), f'{old} is purged, yet {name} downloaded it'
 
@@ -240,7 +276,7 @@ def test_released_update(fixture, server, client_for, name):
     client.update()
     found = client.get(*(old for old, _ in rows))
     for old, _ in rows:
-        assert_found(found[old], old, fixture.content('before', old))
+        assert_found(found[old], old, fixture.content('before', old), fixture.files['before'])
 
 
 @pytest.mark.parametrize('name', RELEASED)
@@ -290,14 +326,14 @@ def test_shared_home(fixture, server, client_for, name, tmp_path):
     server.serve(fixture.states['before'])
     found = released.get(*(old for old, _ in rows))
     for old, _ in rows:
-        assert_found(found[old], old, fixture.content('before', old))
+        assert_found(found[old], old, fixture.content('before', old), fixture.files['before'])
 
     # The table lands; the released client updates and keeps its files
     server.serve(fixture.states['after'])
     released.update()
     found = released.get(*(old for old, _ in rows))
     for old, _ in rows:
-        assert_found(found[old], old, fixture.content('before', old))
+        assert_found(found[old], old, fixture.content('before', old), fixture.files['before'])
 
     # The client under test, without migrating: current queries find the old files
     branch.update()
@@ -353,7 +389,7 @@ def install_and_update(client, datalad_archive) -> None:
     renamed_, removed_ = datalad_rows(datalad_archive)
     found = client.get(*(old for old, _ in renamed_ + removed_))
     for old, _ in renamed_ + removed_:
-        assert_found(found[old], old, datalad_archive.contents[old])
+        assert_found(found[old], old, datalad_archive.contents[old], datalad_archive.contents)
     datalad_archive.apply()
     client.update()
 
