@@ -123,7 +123,8 @@ class Client:
         self.home.parent.mkdir(parents=True, exist_ok=True)
         (self.home.parent / '.templateflow-compat').touch()
         proc = subprocess.run(
-            [str(self.python), str(HERE / 'runtime' / 'scenario.py'), json.dumps(list(ops))],
+            [str(self.python), str(HERE / 'runtime' / 'scenario.py')],
+            input=json.dumps(list(ops)),
             env=env,
             capture_output=True,
             text=True,

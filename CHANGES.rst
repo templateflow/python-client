@@ -46,7 +46,8 @@ TemplateFlow 2.0 file names: the client reads the v2 skeleton and resolves old n
   included, on an Archive whose earlier migrations froze files (``n/a`` rows), and
   only the rows that the Archive has not applied yet. A query of a released client that
   names several files (25.x does not know ``stat``) must find the same files after the
-  table as before.
+  table as before. Tables of any size replay (the operations reach each client on
+  stdin).
 * MAINT: The documentation builds on CircleCI again: Python 3.13, the ``doc`` extra
   instead of a conda environment, and pandoc for the notebooks.
 
