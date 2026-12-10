@@ -137,6 +137,11 @@ class Client:
     def get(self, *paths: str) -> dict[str, dict]:
         return dict(zip(paths, self.run(*({'op': 'get', 'path': p} for p in paths)), strict=True))
 
+    def query(self, *paths: str) -> dict[str, dict]:
+        return dict(
+            zip(paths, self.run(*({'op': 'query', 'path': p} for p in paths)), strict=True)
+        )
+
     def update(self, **kwargs) -> bool:
         return self.run({'op': 'update', **kwargs})[0]['updated']
 
@@ -216,6 +221,12 @@ def named(result: dict, files: dict[str, bytes], path: str) -> list[str]:
         ):
             out.append(candidate)
     return sorted(out)
+
+
+def twins(client, paths, files: dict) -> set[str]:
+    """The ``paths`` whose query by ``client`` also names other files of ``files``."""
+    queries = client.query(*paths)
+    return {p for p in paths if [n for n in named(queries[p], files, p) if n != p]}
 
 
 def assert_found(result: dict, path: str, expected: bytes, files: dict | None = None):
@@ -358,7 +369,7 @@ def test_shared_home(fixture, server, client_for, name, tmp_path):
     found = released.get(*(old for old, _ in rows))
     for old, new in rows:
         if not entities_change(old, new):
-            assert_found(found[old], new, fixture.content('before', old))
+            assert_found(found[old], new, fixture.content('before', old), fixture.files['after'])
 
 
 # DataLad homes ########################################################################
@@ -385,14 +396,27 @@ def datalad_rows(archive_):
     return renamed_, [(o, n) for o, n in archive_.rows if n == 'n/a']
 
 
-def install_and_update(client, datalad_archive) -> None:
-    """The client downloads the old names, then the Archive applies the table."""
+def install_and_update(client, datalad_archive) -> list[tuple[str, str]]:
+    """The client downloads the old names, then the Archive applies the table; returns
+    the rows (renamed or removed) whose old names the client downloaded.
+
+    Released clients leave out the old names their queries cannot tell apart from other
+    files: when one query names several missing files, 25.x fetches every other one with
+    DataLad (it removes items from the list it loops over) and downloads the rest from
+    S3 over their annex symlinks. The template's checkout is then modified, and
+    ``datalad update`` leaves it as it was, with or without a table.
+    """
     renamed_, removed_ = datalad_rows(datalad_archive)
-    found = client.get(*(old for old, _ in renamed_ + removed_))
-    for old, _ in renamed_ + removed_:
+    rows = renamed_ + removed_
+    if client.name != 'branch':
+        apart = twins(client, [old for old, _ in rows], datalad_archive.contents)
+        rows = [(o, n) for o, n in rows if o not in apart]
+    found = client.get(*(old for old, _ in rows))
+    for old, _ in rows:
         assert_found(found[old], old, datalad_archive.contents[old], datalad_archive.contents)
     datalad_archive.apply()
     client.update()
+    return rows
 
 
 def test_branch_datalad(fixture, server, client_for, datalad_archive):
@@ -415,9 +439,9 @@ def test_released_datalad(fixture, server, client_for, datalad_archive, name):
     """Released clients in DataLad homes still find renames that keep the entities."""
     server.serve(fixture.states['after'])
     client = client_for(name, datalad=datalad_archive)
-    install_and_update(client, datalad_archive)
-    rows = [(o, n) for o, n in datalad_rows(datalad_archive)[0] if not entities_change(o, n)]
-    need(rows, 'renames that keep the entities')
+    kept = install_and_update(client, datalad_archive)
+    rows = [(o, n) for o, n in kept if n not in archive.KEYWORDS and not entities_change(o, n)]
+    need(rows, 'renames that keep the entities, of files the client can tell apart')
     found = client.get(*(old for old, _ in rows))
     for old, new in rows:
         assert_found(found[old], new, datalad_archive.contents[old])
@@ -434,9 +458,12 @@ def test_released_datalad_break(fixture, server, client_for, datalad_archive, na
     """Released clients in DataLad homes lose the other old names after an update."""
     server.serve(fixture.states['after'])
     client = client_for(name, datalad=datalad_archive)
-    install_and_update(client, datalad_archive)
-    renamed_, removed_ = datalad_rows(datalad_archive)
-    rows = [(o, n) for o, n in renamed_ if entities_change(o, n)] + removed_
+    kept = install_and_update(client, datalad_archive)
+    rows = [
+        (o, n)
+        for o, n in kept
+        if n == 'n/a' or (n not in archive.KEYWORDS and entities_change(o, n))
+    ]
     need(rows, 'renames that change the entities, or removed files')
     found = client.get(*(old for old, _ in rows))
     lost = [old for old, _ in rows if not found[old]['single']]
