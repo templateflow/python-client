@@ -9,6 +9,8 @@ home is created from the skeleton bundled with the client. Operations:
     ``api.get()`` with the query that names ``P``: every entity of ``P``, and ``None``
     for the entities ``P`` lacks (as in ``desc=None``). The result gives the query: a
     client leaves out the entities it does not know.
+``{"op": "query", "path": P}``
+    The query that ``get`` would run for ``P``, without running it.
 ``{"op": "update", "local": false, "migrate": false}``
     ``templateflow.conf.update()``; ``migrate`` only for clients that have it.
 ``{"op": "files"}``
@@ -41,6 +43,12 @@ def entity_query(layout, path):
     query = {name: None for name in names if name not in ('template', 'description')}
     query.update({k: v for k, v in found.items() if k in names | {'template'}})
     return query
+
+
+def op_query(path):
+    from templateflow import api
+
+    return {'query': entity_query(api.TF_LAYOUT, path)}
 
 
 def op_get(path):
@@ -109,7 +117,13 @@ def op_bundled():
         return sorted(n for n in zf.namelist() if not n.endswith('/'))
 
 
-OPS = {'get': op_get, 'update': op_update, 'files': op_files, 'bundled': op_bundled}
+OPS = {
+    'query': op_query,
+    'get': op_get,
+    'update': op_update,
+    'files': op_files,
+    'bundled': op_bundled,
+}
 
 
 def main(ops):

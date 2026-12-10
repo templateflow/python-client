@@ -86,6 +86,10 @@ A client leaves out of its queries the entities it does not know: 25.x does not 
 `stat`, so its query for SUIT's `seg-17n_dseg` also names `seg-17n_stat-confidence_dseg`,
 and returns both. Where a released client's query names several files of the Archive
 before the table, the tests require the same files, with the same bytes, after it.
+In DataLad homes, released clients do not download such files: when one query names
+several missing files, 25.x fetches every other one with DataLad and the rest from S3,
+over their annex symlinks, which leaves the template's checkout modified and out of
+`datalad update`'s reach (MouseIn's `inv-1` and `inv-2` MP2RAGE images).
 
 The sample table renames `tpl-MNI152Lin` files as the 2.0 rules do: `res-01` to
 `res-1` (entities kept), entity order with `res` (kept), `PET` to `pet` and
