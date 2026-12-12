@@ -49,6 +49,18 @@ if TYPE_CHECKING:
 # After that, we will set the stack level to point to the CacheConfig() caller.
 STACKLEVEL = 6
 
+#: Paths the client's layout leaves unindexed (pybids matches each pattern against the
+#: path from the home, with a leading slash): no query names these files
+LAYOUT_IGNORE = (
+    re.compile(r'scripts/'),
+    re.compile(r'/\.'),
+    re.compile(r'^\.'),
+    # Archive metadata that is not queried through the layout
+    re.compile(r'^/[^/]+\.tsv$'),
+    re.compile(r'^/tpl-[^/]+/docs/'),
+    re.compile(r'^/tpl-[^/]+/atlas-[^/]+_description\.json$'),
+)
+
 
 @cache
 def _have_datalad() -> bool:
@@ -232,15 +244,7 @@ class TemplateFlowCache:
             config='templateflow',
             indexer=BIDSLayoutIndexer(
                 validate=False,
-                ignore=(
-                    re.compile(r'scripts/'),
-                    re.compile(r'/\.'),
-                    re.compile(r'^\.'),
-                    # Archive metadata that is not queried through the layout
-                    re.compile(r'^/[^/]+\.tsv$'),
-                    re.compile(r'^/tpl-[^/]+/docs/'),
-                    re.compile(r'^/tpl-[^/]+/atlas-[^/]+_description\.json$'),
-                ),
+                ignore=LAYOUT_IGNORE,
             ),
         )
 

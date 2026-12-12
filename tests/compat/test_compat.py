@@ -166,18 +166,37 @@ def entities_change(old: str, new: str) -> bool:
     return path_entities(old) != path_entities(new)
 
 
+def indexed(path: str) -> bool:
+    """Whether a query can name ``path``: the client's layout leaves some files out (pages
+    under ``docs/``, scripts, the Archive's tables). The template action keeps their old S3
+    keys all the same, but no query reaches them, before or after a table.
+
+    >>> indexed('tpl-A/tpl-A_res-1_T1w.nii.gz'), indexed('tpl-A/docs/licenses/CC0-1.0.txt')
+    (True, False)
+
+    """
+    from templateflow.conf.cache import LAYOUT_IGNORE
+
+    return not any(pattern.search(f'/{path}') for pattern in LAYOUT_IGNORE)
+
+
+def queried(rows):
+    """The rows whose old name, and new name if any, a query can name."""
+    return [(o, n) for o, n in rows if indexed(o) and (n in archive.KEYWORDS or indexed(n))]
+
+
 def renamed(fixture, client=None):
     """Rows of renamed files; with ``client``, those whose old name it knows."""
     rows = [(o, n) for o, n in fixture.rows if n not in archive.KEYWORDS]
-    return _known(rows, client)
+    return _known(queried(rows), client)
 
 
 def removed(fixture, client=None):
-    return _known([(o, n) for o, n in fixture.rows if n == 'n/a'], client)
+    return _known(queried([(o, n) for o, n in fixture.rows if n == 'n/a']), client)
 
 
 def purged(fixture, client=None):
-    return _known([(o, n) for o, n in fixture.rows if n == 'purge'], client)
+    return _known(queried([(o, n) for o, n in fixture.rows if n == 'purge']), client)
 
 
 def _known(rows, client):
@@ -392,8 +411,9 @@ def datalad_archive(tmp_path, fixture, environments) -> DataladArchive:
 
 
 def datalad_rows(archive_):
-    renamed_ = [(o, n) for o, n in archive_.rows if n not in archive.KEYWORDS]
-    return renamed_, [(o, n) for o, n in archive_.rows if n == 'n/a']
+    rows = queried(archive_.rows)
+    renamed_ = [(o, n) for o, n in rows if n not in archive.KEYWORDS]
+    return renamed_, [(o, n) for o, n in rows if n == 'n/a']
 
 
 def install_and_update(client, datalad_archive) -> list[tuple[str, str]]:
