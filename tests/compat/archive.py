@@ -193,7 +193,6 @@ class Archive:
         them (``LC_ALL=C sort -u``); otherwise ``rows`` are added.
         """
         touched = set()
-        written: dict[str, bytes] = {}
         for old, new in rows:
             if old not in self.files:
                 if old in gone:
@@ -208,12 +207,12 @@ class Archive:
             if new.split('/', 1)[0] != old.split('/', 1)[0]:
                 raise ValueError(f'{old}: renamed into another template')
             if new in self.files:
-                # Byte copies merged into one file: every old name serves it
-                if written.get(new) != data:
-                    raise ValueError(f'{new}: already in the Archive')
+                # Byte copies merged into one file, which an earlier row wrote or which
+                # keeps its name: every old name serves it
+                if self.files[new] != data:
+                    raise ValueError(f'{new}: already in the Archive, with other bytes')
                 continue
             self._write(new, data, annexed)
-            written[new] = data
         for template in sorted(touched):
             self._commit(template)
         table = self.root / 'renames.tsv'
@@ -253,6 +252,24 @@ def raw_files(out: Path) -> dict[str, bytes]:
     }
 
 
+def merge_copies(
+    rows: list[tuple[str, str]], files: dict[str, bytes], annexed: set[str], md5: dict[str, str]
+):
+    """Give the old names that a migration merges into one file (byte copies) one made-up
+    content: the target's when it keeps its name, else the first old name's. Only names
+    with the same checksum in the manifest share it, so a row that would overwrite
+    another file still stops :meth:`Archive.apply`."""
+    merged: dict[str, list[str]] = {}
+    for old, new in rows:
+        if new not in KEYWORDS and old in annexed:
+            merged.setdefault(new, []).append(old)
+    for new, olds in merged.items():
+        source = new if new in files else olds[0]
+        for old in olds:
+            if old != source and md5.get(old) is not None and md5.get(old) == md5.get(source):
+                files[old] = files[source]
+
+
 def build(
     work: Path,
     v2_zip: Path,
@@ -265,14 +282,14 @@ def build(
     ``template``, ``rows`` are that template's ``.renames.tsv``."""
     skeleton = skeleton_files(v2_zip)
     manifest = {
-        line.split('\t')[0]: int(line.split('\t')[1])
+        line.split('\t')[0]: line.split('\t')[1:3]
         for line in skeleton['.templateflow/manifest.tsv'].decode().splitlines()[1:]
     }
     files, annexed = {}, set()
     for path, data in skeleton.items():
         if not path.startswith('tpl-'):
             continue
-        if not data and manifest.get(path, 0) > 0:
+        if not data and int(manifest.get(path, ['0'])[0]) > 0:
             files[path], annexed = content(path), annexed | {path}
         else:
             files[path] = data
@@ -285,14 +302,7 @@ def build(
     table = rows
     rows = [row for row in rows if row not in applied]
     gone = {old for old, _ in canaries if old not in files}
-    # Old names of one file (the migration merges byte copies) get one made-up content
-    merged: dict[str, list[str]] = {}
-    for old, new in rows:
-        if new not in KEYWORDS and old in annexed:
-            merged.setdefault(new, []).append(old)
-    for olds in merged.values():
-        for old in olds[1:]:
-            files[old] = files[olds[0]]
+    merge_copies(rows, files, annexed, {path: md5 for path, (_, md5) in manifest.items()})
     # Files the Archive froze (n/a rows) keep their old names and last bytes in the
     # legacy skeleton: the bundled one has them (an empty stub when annexed). An old name
     # whose row the table turns into n/a gets its last version too, which the action

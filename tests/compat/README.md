@@ -89,9 +89,10 @@ and B to C. A's file left the template with the old row, so its new row changes 
 only what the old S3 key serves; when it is `n/a`, A goes in an earlier commit of its
 template, with the bytes the bundled legacy skeleton lists, as frozen files do
 (`tpl-fsaverage_dseg.tsv` in `tpl-fsaverage`). Several old names may also point at one
-new file, when the migration merges byte copies into one (MNI152NLin2009cAsym's
-`res-01_desc-brain_probseg` and `res-01_label-brain_probseg`); their made-up content is
-the same.
+file, when the migration merges byte copies into one (MNI152NLin2009cAsym's
+`res-01_desc-brain_probseg` and `res-01_label-brain_probseg`), which may be a file that
+keeps its name. Names the manifest gives one checksum share their made-up content; a row
+onto a file with other bytes stops the build.
 
 The negative control without the old S3 keys checks annexed files only: a skeleton holds
 text files in full, so a pinned client finds a renamed table without S3.

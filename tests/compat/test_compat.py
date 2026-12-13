@@ -386,7 +386,8 @@ def test_shared_home(fixture, server, client_for, name, tmp_path):
         assert_found(found[old], old, fixture.content('before', old), fixture.files['before'])
 
     # The client under test, without migrating: current queries find the old files; one
-    # of them for the old names of one file (byte copies merged into it)
+    # of them for the old names of one file (byte copies merged into it), and the file
+    # itself when it keeps its name
     branch.update()
     found = branch.get(*(new for _, new in rows))
     copies: dict[str, list[str]] = {}
@@ -394,7 +395,12 @@ def test_shared_home(fixture, server, client_for, name, tmp_path):
         copies.setdefault(new, []).append(old)
     for old, new in rows:
         got = found[new]['paths'][:1]
-        want = got[0] if len(copies[new]) > 1 and got and got[0] in copies[new] else old
+        if new in fixture.files['before']:
+            want = new
+        elif len(copies[new]) > 1 and got and got[0] in copies[new]:
+            want = got[0]
+        else:
+            want = old
         assert_found(found[new], want, fixture.content('before', want))
         assert not found[new]['warnings']
 
