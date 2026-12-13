@@ -180,15 +180,28 @@ def indexed(path: str) -> bool:
     return not any(pattern.search(f'/{path}') for pattern in LAYOUT_IGNORE)
 
 
-def queried(rows):
-    """The rows whose old name, and new name if any, a query can name."""
-    return [(o, n) for o, n in rows if indexed(o) and (n in archive.KEYWORDS or indexed(n))]
+def queried(rows, new: bool = False):
+    """The rows whose old name a query can name; with ``new``, only the renames whose new
+    name a query can name too, for the tests that expect a query to find the new file.
+
+    >>> rows = [
+    ...     ('tpl-A/tpl-A_T1w.nii.gz', 'tpl-A/docs/tpl-A_T1w.nii.gz'),
+    ...     ('tpl-A/docs/notes.txt', 'n/a'),
+    ... ]
+    >>> queried(rows), queried(rows, new=True)
+    ([('tpl-A/tpl-A_T1w.nii.gz', 'tpl-A/docs/tpl-A_T1w.nii.gz')], [])
+
+    """
+    return [
+        (o, n) for o, n in rows if indexed(o) and (not new or n in archive.KEYWORDS or indexed(n))
+    ]
 
 
-def renamed(fixture, client=None):
-    """Rows of renamed files; with ``client``, those whose old name it knows."""
+def renamed(fixture, client=None, new: bool = False):
+    """Rows of renamed files; with ``client``, those whose old name it knows; with ``new``,
+    those whose new name a query can name."""
     rows = [(o, n) for o, n in fixture.rows if n not in archive.KEYWORDS]
-    return _known(queried(rows), client)
+    return _known(queried(rows, new), client)
 
 
 def removed(fixture, client=None):
@@ -316,7 +329,7 @@ def test_released_update_control_v2_at_legacy_url(fixture, server, client_for, n
     files for renames that keep the entities (``res-01`` to ``res-1``, reordering)."""
     server.serve(fixture.states['v2-as-legacy'])
     client = client_for(name)
-    rows = [(o, n) for o, n in renamed(fixture, client) if not entities_change(o, n)]
+    rows = [(o, n) for o, n in renamed(fixture, client, new=True) if not entities_change(o, n)]
     need(rows, 'renames that keep the entities')
     client.files()
     client.update()
@@ -330,7 +343,7 @@ def test_branch_update(fixture, server, client_for):
     client = client_for('branch')
     client.files()
     assert client.update()
-    rows = need(renamed(fixture), 'renames')
+    rows = need(renamed(fixture, new=True), 'renames')
     found = client.get(*(old for old, _ in rows), *(new for _, new in rows))
     for old, new in rows:
         assert_found(found[old], new, fixture.content('before', old))
@@ -351,7 +364,7 @@ def test_shared_home(fixture, server, client_for, name, tmp_path):
     """A home of a released client, used and migrated by the client under test."""
     home = tmp_path / 'home'
     released, branch = client_for(name, home), client_for('branch', home)
-    rows = need(renamed(fixture, released), f'renames {name} knows')
+    rows = need(renamed(fixture, released, new=True), f'renames {name} knows')
 
     # Before the table: the released client downloads files by their old names
     server.serve(fixture.states['before'])
@@ -411,9 +424,11 @@ def datalad_archive(tmp_path, fixture, environments) -> DataladArchive:
 
 
 def datalad_rows(archive_):
-    rows = queried(archive_.rows)
-    renamed_ = [(o, n) for o, n in rows if n not in archive.KEYWORDS]
-    return renamed_, [(o, n) for o, n in rows if n == 'n/a']
+    """Renamed rows, whose old names resolve to the new files after ``datalad update`` (so
+    a query must reach both names), and removed rows."""
+    renamed_ = [(o, n) for o, n in archive_.rows if n not in archive.KEYWORDS]
+    removed_ = [(o, n) for o, n in archive_.rows if n == 'n/a']
+    return queried(renamed_, new=True), queried(removed_)
 
 
 def install_and_update(client, datalad_archive) -> list[tuple[str, str]]:
