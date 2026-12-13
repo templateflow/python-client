@@ -108,6 +108,8 @@ class DataladArchive:
             if new in KEYWORDS:
                 self.run(self.repo, 'git', 'rm', '-q', rel)
             else:
+                # A rename may go into a folder the template does not have yet
+                (self.repo / new.split('/', 1)[1]).parent.mkdir(parents=True, exist_ok=True)
                 self.run(self.repo, 'git', 'mv', rel, new.split('/', 1)[1])
         self.run(self.repo, 'git', 'commit', '-q', '-m', 'after')
         with (self.root / 'renames.tsv').open('a') as table:
