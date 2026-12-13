@@ -239,18 +239,26 @@ class TemplateFlowClient:
             elif row.removed and not found:
                 paths.append(root / row.old)
                 notes.append(_removed_note(row))
-        # New names, in homes that hold the old ones (silent: the query is current)
+        # New names, in homes that hold the old ones (silent: the query is current). One old
+        # file per new name, since the Archive may merge byte copies into one file: none when
+        # the query found one of them already, else the first row's
         if found or not paths:
-            paths += [
-                root / row.old
-                for row in renames.matching_new(query)
-                if _present(root / row.old)
-                and not _present(root / row.new)
-                and (
-                    not found
-                    or named_by_value(query, path_entities(row.new), path_entities(row.old))
-                )
-            ]
+            rows = renames.matching_new(query)
+            olds: dict[str, Path | None] = {
+                row.new: None for row in rows if root / row.old in paths
+            }
+            for row in rows:
+                if (
+                    row.new not in olds
+                    and _present(root / row.old)
+                    and not _present(root / row.new)
+                    and (
+                        not found
+                        or named_by_value(query, path_entities(row.new), path_entities(row.old))
+                    )
+                ):
+                    olds[row.new] = root / row.old
+            paths += [path for path in olds.values() if path is not None]
         # 2.0 tables, downloaded on demand by homes that have not migrated
         if not paths:
             paths = [

@@ -296,6 +296,45 @@ def test_both_names_in_legacy_home(tmp_path):
     assert len(warned) == 1
 
 
+@pytest.mark.parametrize(
+    ('copy', 'expected', 'labeled'),
+    [
+        # Neither old name matches the query: the first row's file
+        (
+            'tpl-A_res-01_desc-copy_probseg.nii.gz',
+            'tpl-A_res-01_desc-CSF_probseg.nii.gz',
+            ['tpl-A_res-01_desc-CSF_probseg.nii.gz', 'tpl-A_res-01_desc-GM_probseg.nii.gz'],
+        ),
+        # One old name matches it (found by the home's names): that file only
+        (
+            'tpl-A_res-01_label-CSF_probseg.nii.gz',
+            'tpl-A_res-01_label-CSF_probseg.nii.gz',
+            ['tpl-A_res-01_label-CSF_probseg.nii.gz'],
+        ),
+    ],
+)
+def test_merged_copies_in_legacy_home(tmp_path, copy, expected, labeled):
+    """Old names of one file (byte copies the Archive merged into it): a current query
+    finds one of them, not both."""
+    home = legacy_home(tmp_path / 'home')
+    data = FILES['tpl-A/tpl-A_res-1_label-CSF_probseg.nii.gz']
+    write_files(
+        home,
+        {
+            '.templateflow/renames.tsv': renames_tsv(
+                [*RENAMES, (f'tpl-A/{copy}', 'tpl-A/tpl-A_res-1_label-CSF_probseg.nii.gz')]
+            ).encode(),
+            'tpl-A/tpl-A_res-01_desc-CSF_probseg.nii.gz': data,
+            f'tpl-A/{copy}': data,
+        },
+    )
+    client = client_for(home)
+
+    assert query(client, 'A', label='CSF', suffix='probseg') == ([expected], [])
+    # Entities required present are read in the home's names, if it has such files
+    assert query(client, 'A', label=Query.ANY, suffix='probseg') == (labeled, [])
+
+
 def test_2_0_tables_in_legacy_home(tmp_path, monkeypatch):
     home = legacy_home(tmp_path / 'home')
     client = client_for(home, monkeypatch)
