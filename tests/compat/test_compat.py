@@ -456,10 +456,11 @@ def install_and_update(client, datalad_archive) -> list[tuple[str, str]]:
 
 def test_branch_datalad(fixture, server, client_for, datalad_archive):
     """In DataLad homes, 26.0 resolves old queries after ``datalad update``."""
+    renamed_, removed_ = datalad_rows(datalad_archive)
+    need(renamed_ + removed_, 'renames or removed files')
     server.serve(fixture.states['after'])
     client = client_for('branch', datalad=datalad_archive)
     install_and_update(client, datalad_archive)
-    renamed_, removed_ = datalad_rows(datalad_archive)
     found = client.get(*(old for old, _ in renamed_ + removed_))
     for old, new in renamed_:
         assert_found(found[old], new, datalad_archive.contents[old])
