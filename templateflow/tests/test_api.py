@@ -133,9 +133,15 @@ title={ANIMAL+INSECT: Improved Cortical Structure Segmentation},
 booktitle={Information Processing in Medical Imaging}
 }"""
 
+# fsLR's description pins the HCPpipelines commit that holds its meshes (TemplateFlow 2.0)
+fslr_hcp = (
+    'https://github.com/Washington-University/HCPpipelines/tree/'
+    'ec7295569797d08deae36df1821bb07e40c65cea/global/templates/standard_mesh_atlases'
+)
+
 fslr_urls = [
     'https://doi.org/10.1093/cercor/bhr291',
-    'https://github.com/Washington-University/HCPpipelines/tree/master/global/templates',
+    fslr_hcp,
 ]
 
 fslr_fbib = """\
@@ -154,7 +160,7 @@ Surface-Based Atlases},
 journal={Cerebral Cortex}
 }"""
 
-fslr_lbib = 'https://github.com/Washington-University/HCPpipelines/tree/master/global/templates'
+fslr_lbib = fslr_hcp
 
 fsaverage_fbib = """\
 @article{Fischl_1999,
