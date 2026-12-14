@@ -14,9 +14,10 @@ States (what the local S3 and the skeleton URLs serve):
     A file that ``renames.tsv`` freezes (``n/a``) is in an earlier commit of its
     template, with the bytes the bundled legacy skeleton lists under its old name.
 ``after``
-    The table applied as the template action does: ``git mv`` in the template,
-    rows appended to ``renames.tsv``, every old S3 key kept (removed files too), purged
-    keys deleted, both skeletons rebuilt.
+    The table applied as the template action does: ``git mv`` in the template, its rows
+    in ``renames.tsv`` (a template's table replaces that template's rows; the sample table
+    adds its rows), every old S3 key kept (removed files too), purged keys deleted, both
+    skeletons rebuilt.
 ``no-copies`` (negative control)
     ``after``, but S3 lost the old names of the table, as a plain ``git annex export``
     leaves it.
@@ -102,9 +103,13 @@ class Fixture:
     rows: list[tuple[str, str]]
     states: dict[str, State]
     files: dict[str, dict[str, bytes]]  # state -> path -> content
+    annexed: set[str] = field(default_factory=set)  # annexed files before the table
 
     def content(self, state: str, path: str) -> bytes:
-        return self.files[state][path]
+        """What a client got for ``path`` in ``state``: its file, or for an old name whose
+        file left its template earlier, what its old S3 key served."""
+        files = self.files[state]
+        return files[path] if path in files else self.states[state].s3[path]
 
 
 class Archive:
@@ -172,27 +177,56 @@ class Archive:
         sha = git(repo, 'rev-parse', 'HEAD')
         git(self.root, 'update-index', '--add', '--cacheinfo', f'160000,{sha},{template}')
 
-    def apply(self, rows: list[tuple[str, str]]):
-        """Apply a renames table as the template action does."""
+    def apply(
+        self,
+        rows: list[tuple[str, str]],
+        gone: set[str] = frozenset(),
+        fragment: tuple[str, list[tuple[str, str]]] | None = None,
+    ):
+        """Apply a renames table as the template action does.
+
+        ``gone``: old paths of the Archive's ``renames.tsv``, whose files left their template
+        earlier. A row may name one again, when the migration collapses a chain (A to B and
+        B to C become A to C and B to C): the action then changes no file, only what the old
+        S3 key serves. With ``fragment`` (a template and its whole ``.renames.tsv``), the
+        template's rows of ``renames.tsv`` become those of its table, as the action writes
+        them (``LC_ALL=C sort -u``); otherwise ``rows`` are added.
+        """
         touched = set()
         for old, new in rows:
             if old not in self.files:
+                if old in gone:
+                    continue
                 raise ValueError(f'{old}: not in the Archive')
-            if new not in KEYWORDS and new in self.files:
-                raise ValueError(f'{new}: already in the Archive')
             data, annexed = self.files.pop(old), old in self.annexed
             self.annexed.discard(old)
             (self.root / old).unlink()
-            if new not in KEYWORDS:
-                if new.split('/', 1)[0] != old.split('/', 1)[0]:
-                    raise ValueError(f'{old}: renamed into another template')
-                self._write(new, data, annexed)
             touched.add(old.split('/', 1)[0])
+            if new in KEYWORDS:
+                continue
+            if new.split('/', 1)[0] != old.split('/', 1)[0]:
+                raise ValueError(f'{old}: renamed into another template')
+            if new in self.files:
+                # Byte copies merged into one file, which an earlier row wrote or which
+                # keeps its name: every old name serves it
+                if self.files[new] != data:
+                    raise ValueError(f'{new}: already in the Archive, with other bytes')
+                continue
+            self._write(new, data, annexed)
         for template in sorted(touched):
             self._commit(template)
         table = self.root / 'renames.tsv'
         text = table.read_text() if table.exists() else 'old_path\tnew_path\n'
-        table.write_text(text + ''.join(f'{old}\t{new}\n' for old, new in rows))
+        lines = [line for line in text.splitlines()[1:] if line]
+        if fragment is None:
+            lines += [f'{old}\t{new}' for old, new in rows]
+        else:
+            prefix = f'{fragment[0]}/'
+            lines = [line for line in lines if not line.startswith(prefix)]
+            lines = sorted(
+                {*lines, *(f'{old}\t{new}' for old, new in fragment[1])}, key=str.encode
+            )
+        table.write_text('old_path\tnew_path\n' + ''.join(f'{line}\n' for line in lines))
         git(self.root, 'add', 'renames.tsv')
         git(self.root, 'commit', '-q', '--allow-empty', '-m', 'after')
 
@@ -218,20 +252,44 @@ def raw_files(out: Path) -> dict[str, bytes]:
     }
 
 
+def merge_copies(
+    rows: list[tuple[str, str]], files: dict[str, bytes], annexed: set[str], md5: dict[str, str]
+):
+    """Give the old names that a migration merges into one file (byte copies) one made-up
+    content: the target's when it keeps its name, else the first old name's. Only names
+    with the same checksum in the manifest share it, so a row that would overwrite
+    another file still stops :meth:`Archive.apply`."""
+    merged: dict[str, list[str]] = {}
+    for old, new in rows:
+        if new not in KEYWORDS and old in annexed:
+            merged.setdefault(new, []).append(old)
+    for new, olds in merged.items():
+        source = new if new in files else olds[0]
+        for old in olds:
+            if old != source and md5.get(old) is not None and md5.get(old) == md5.get(source):
+                files[old] = files[source]
+
+
 def build(
-    work: Path, v2_zip: Path, legacy_zip: Path, rows: list[tuple[str, str]], script: Path
+    work: Path,
+    v2_zip: Path,
+    legacy_zip: Path,
+    rows: list[tuple[str, str]],
+    script: Path,
+    template: str | None = None,
 ) -> Fixture:
-    """Build the fixture Archive and the states the local server serves."""
+    """Build the fixture Archive and the states the local server serves; with
+    ``template``, ``rows`` are that template's ``.renames.tsv``."""
     skeleton = skeleton_files(v2_zip)
     manifest = {
-        line.split('\t')[0]: int(line.split('\t')[1])
+        line.split('\t')[0]: line.split('\t')[1:3]
         for line in skeleton['.templateflow/manifest.tsv'].decode().splitlines()[1:]
     }
     files, annexed = {}, set()
     for path, data in skeleton.items():
         if not path.startswith('tpl-'):
             continue
-        if not data and manifest.get(path, 0) > 0:
+        if not data and int(manifest.get(path, ['0'])[0]) > 0:
             files[path], annexed = content(path), annexed | {path}
         else:
             files[path] = data
@@ -241,25 +299,39 @@ def build(
     # their template merged (the template action records a row once): they serve as
     # canaries like the others, and only the remaining rows are replayed
     applied = set(canaries)
+    table = rows
     rows = [row for row in rows if row not in applied]
+    gone = {old for old, _ in canaries if old not in files}
+    merge_copies(rows, files, annexed, {path: md5 for path, (_, md5) in manifest.items()})
     # Files the Archive froze (n/a rows) keep their old names and last bytes in the
-    # legacy skeleton: the bundled one has them (an empty stub when annexed)
+    # legacy skeleton: the bundled one has them (an empty stub when annexed). An old name
+    # whose row the table turns into n/a gets its last version too, which the action
+    # serves: the bytes the legacy skeleton lists, or else those of the file it was
+    # renamed to, which its old S3 key served
     legacy = skeleton_files(legacy_zip)
+    renamed_to = {old: new for old, new in canaries if new not in KEYWORDS}
     frozen = {}
-    for old, new in canaries:
-        if new == 'n/a' and old in legacy and old not in files:
+    for old, new in [*canaries, *rows]:
+        if new != 'n/a' or old in files:
+            continue
+        if old in legacy:
             if legacy[old]:
                 frozen[old] = legacy[old]
             else:
                 frozen[old], annexed = content(old), annexed | {old}
+        elif renamed_to.get(old) in files:
+            frozen[old] = files[renamed_to[old]]
+            if renamed_to[old] in annexed:
+                annexed = annexed | {old}
 
     archive = Archive(work / 'archive')
     archive.add(files, annexed, root_files, frozen)
     before_out, after_out = work / 'before', work / 'after'
     build_skeletons(script, archive.root, before_out, legacy_zip)
-    before = dict(archive.files)
+    before, before_annexed = dict(archive.files), set(archive.annexed)
 
-    archive.apply(rows)
+    fragment = (template.removesuffix('/'), table) if template else None
+    archive.apply(rows, gone, fragment)
     build_skeletons(
         script,
         archive.root,
@@ -301,4 +373,4 @@ def build(
             },
         ),
     }
-    return Fixture(archive.root, rows, states, {'before': before, 'after': after})
+    return Fixture(archive.root, rows, states, {'before': before, 'after': after}, before_annexed)

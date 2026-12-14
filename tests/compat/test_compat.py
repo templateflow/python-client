@@ -46,7 +46,8 @@ def fixture(tmp_path_factory, builder) -> archive.Fixture:
     (``TEMPLATEFLOW_COMPAT_RENAMES``; a template's fragment with
     ``TEMPLATEFLOW_COMPAT_TEMPLATE``)."""
     table = Path(os.getenv('TEMPLATEFLOW_COMPAT_RENAMES') or HERE / 'sample-renames.tsv')
-    rows = archive.read_rows(table.read_text(), os.getenv('TEMPLATEFLOW_COMPAT_TEMPLATE'))
+    template = os.getenv('TEMPLATEFLOW_COMPAT_TEMPLATE')
+    rows = archive.read_rows(table.read_text(), template)
     conf = REPO / 'templateflow' / 'conf'
     built = archive.build(
         tmp_path_factory.mktemp('archive'),
@@ -54,6 +55,7 @@ def fixture(tmp_path_factory, builder) -> archive.Fixture:
         conf / 'templateflow-skel.zip',
         rows,
         builder,
+        template,
     )
     if rows and not built.rows:
         pytest.skip("every row of the table is in the Archive's renames.tsv: nothing to replay")
@@ -299,10 +301,14 @@ def test_pinned(fixture, server, client_for, name):
 
 @pytest.mark.parametrize('name', CLIENTS)
 def test_pinned_control_no_copies(fixture, server, client_for, name):
-    """Negative control: without the old S3 keys, pinned clients fail."""
+    """Negative control: without the old S3 keys, pinned clients miss the annexed files
+    (their skeleton holds text files in full)."""
     server.serve(fixture.states['no-copies'])
     client = client_for(name)
-    rows = need(renamed(fixture, client), f'renames {name} knows')
+    rows = need(
+        [(o, n) for o, n in renamed(fixture, client) if o in fixture.annexed],
+        f'renames of annexed files {name} knows',
+    )
     found = client.get(*(old for old, _ in rows))
     assert all(missed(found[old]) for old, _ in rows), found
 
@@ -379,11 +385,23 @@ def test_shared_home(fixture, server, client_for, name, tmp_path):
     for old, _ in rows:
         assert_found(found[old], old, fixture.content('before', old), fixture.files['before'])
 
-    # The client under test, without migrating: current queries find the old files
+    # The client under test, without migrating: current queries find the old files; one
+    # of them for the old names of one file (byte copies merged into it), and the file
+    # itself when it keeps its name
     branch.update()
     found = branch.get(*(new for _, new in rows))
+    copies: dict[str, list[str]] = {}
     for old, new in rows:
-        assert_found(found[new], old, fixture.content('before', old))
+        copies.setdefault(new, []).append(old)
+    for old, new in rows:
+        got = found[new]['paths'][:1]
+        if new in fixture.files['before']:
+            want = new
+        elif len(copies[new]) > 1 and got and got[0] in copies[new]:
+            want = got[0]
+        else:
+            want = old
+        assert_found(found[new], want, fixture.content('before', want))
         assert not found[new]['warnings']
 
     # Migrating moves the downloads to the new names: nothing is downloaded again
@@ -418,7 +436,9 @@ def datalad_archive(tmp_path, fixture, environments) -> DataladArchive:
         for path, data in fixture.files['before'].items()
         if path.count('/') == 1 and path.split('/', 1)[1] in TEXT
     }
-    files = {old: fixture.content('before', old) for old, _ in fixture.rows}
+    # Rows whose old file left its template earlier change nothing in git
+    before = fixture.files['before']
+    files = {old: before[old] for old, _ in fixture.rows if old in before}
     bin_dir = environments('branch', datalad=True).parent
     return DataladArchive(tmp_path / 'datalad', fixture.rows, text, files, bin_dir)
 

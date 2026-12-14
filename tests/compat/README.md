@@ -82,6 +82,21 @@ rows. The old names of the other rows must be in the skeleton bundled with this 
 Tests the replayed rows do not exercise (no removed files, say) are skipped; when every
 row was applied before, all of them are.
 
+The template action rewrites the template's rows of the Archive's `renames.tsv` with its
+`.renames.tsv`, and so does the fixture for a template's table (the sample table adds its
+rows). A migration collapses chains: an old row A to B and a new row B to C become A to C
+and B to C. A's file left the template with the old row, so its new row changes no file,
+only what the old S3 key serves; when it is `n/a`, A goes in an earlier commit of its
+template, with the bytes the bundled legacy skeleton lists, as frozen files do
+(`tpl-fsaverage_dseg.tsv` in `tpl-fsaverage`). Several old names may also point at one
+file, when the migration merges byte copies into one (MNI152NLin2009cAsym's
+`res-01_desc-brain_probseg` and `res-01_label-brain_probseg`), which may be a file that
+keeps its name. Names the manifest gives one checksum share their made-up content; a row
+onto a file with other bytes stops the build.
+
+The negative control without the old S3 keys checks annexed files only: a skeleton holds
+text files in full, so a pinned client finds a renamed table without S3.
+
 A client leaves out of its queries the entities it does not know: 25.x does not know
 `stat`, so its query for SUIT's `seg-17n_dseg` also names `seg-17n_stat-confidence_dseg`,
 and returns both. Where a released client's query names several files of the Archive

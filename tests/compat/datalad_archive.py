@@ -56,7 +56,7 @@ class DataladArchive:
         self.run = partial(run, bin_dir=bin_dir)
         self.template = template = busiest(rows)
         self.root = work / 'origin' / 'templateflow'
-        self.rows = [(o, n) for o, n in rows if o.startswith(f'{template}/')]
+        self.rows = [(o, n) for o, n in rows if o.startswith(f'{template}/') and o in files]
         self.contents = {old: files[old] for old, _ in self.rows}
         self.repo = self.root / template
         self.repo.mkdir(parents=True)
@@ -105,7 +105,8 @@ class DataladArchive:
         """The renames, as a template PR merged on GitHub and recorded by the superdataset."""
         for old, new in self.rows:
             rel = old.split('/', 1)[1]
-            if new in KEYWORDS:
+            if new in KEYWORDS or (self.repo / new.split('/', 1)[1]).exists():
+                # Removed, or a byte copy merged into a file renamed by an earlier row
                 self.run(self.repo, 'git', 'rm', '-q', rel)
             else:
                 # A rename may go into a folder the template does not have yet
