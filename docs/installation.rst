@@ -164,10 +164,17 @@ to the new one when their checksum matches (otherwise they are downloaded again 
 demand). Older clients sharing the folder see the old names again after their next
 update.
 
-Queries written for the old names keep working until templateflow 27.0, with a
+Queries are read by the current names. Queries written for the old names, which match
+no current name, keep working until templateflow 27.0, with a
 ``TemplateFlowAliasWarning`` (a ``FutureWarning``) that gives the query to use instead.
-In home folders that have not migrated, queries written for the new names find the old
-files without warnings.
+A query that matches current names returns only those files, and warns when it also
+matches the old name of another file (a file it found before TemplateFlow 2.0), with
+the query that finds that file now. For example,
+``get('MNI152Lin', resolution=2, suffix='T1w')`` returns
+``tpl-MNI152Lin_res-2_T1w.nii.gz``, and notes that the SPM12 T1w, once ``res-02``, is
+``res-3`` now.
+In home folders that have not migrated, queries written for the new names find the
+files under their old names.
 
 ``TEMPLATEFLOW_SKEL_URL`` replaces the base URL the client downloads skeletons from
 (the list of file names of the Archive), for mirrors and tests.

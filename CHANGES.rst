@@ -15,11 +15,16 @@ TemplateFlow 2.0 file names: the client reads the v2 skeleton and resolves old n
 * ``ls()`` and ``get()`` resolve old names through ``renames.tsv``: old-style queries
   find the renamed files with a ``TemplateFlowAliasWarning`` (a ``FutureWarning``)
   that gives the query to use instead, and files removed from the Archive are still
-  served until templateflow 27.0. In homes that have not migrated, current queries
-  find the old names, one per new name where the Archive merged byte copies into one
-  file, and ``ls()`` returns one file when a home holds both names.
-  A query that also finds files by the home's own names adds renamed files only when
-  it names them by a value (``desc='CSF'``), not through ``None`` or ``Query.ANY``.
+  served until templateflow 27.0. Queries are read by the current names in every
+  home: in homes that have not migrated, they find the files under their old names,
+  one per current name where the Archive merged byte copies into one file, and
+  ``ls()`` returns one file when a home holds both names. A query that matches
+  current names returns only those files; when it also matches old names of other
+  files (files it found before TemplateFlow 2.0), the warning lists them with the
+  query that finds each one now. For example, ``get('MNI152Lin', resolution=2,
+  suffix='T1w')`` returns ``tpl-MNI152Lin_res-2_T1w.nii.gz`` and notes that the SPM12
+  T1w, once ``res-02``, is ``res-3`` now. Old names only answer queries that match no
+  current name.
 * New ``get_atlas_metadata(template, atlas)`` reads
   ``tpl-<template>/atlas-<atlas>_description.json``. Homes that have not migrated
   download the 2.0 tables (``atlases.tsv``, ``cohorts.tsv``) and atlas descriptions on

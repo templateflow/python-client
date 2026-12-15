@@ -198,27 +198,91 @@ def test_old_query_in_v2_home(tmp_path):
     assert query(client, 'A', desc='WM', suffix='probseg') == ([], [])
 
 
-def test_old_value_beside_current_files(tmp_path):
-    """A query that finds current files adds the renamed files it names by an old value."""
+def test_current_query_beside_old_names(tmp_path):
+    """A query that matches current names returns those files only, and warns about the
+    files only their old names match (what it found before TemplateFlow 2.0)."""
     home = v2_home(tmp_path / 'home')
     for name in ('tpl-A_res-1_desc-brain_probseg.nii.gz', 'tpl-A_desc-brain_mask.nii.gz'):
         (home / 'tpl-A' / name).write_bytes(b'')
     client = client_for(home)
 
     found, warned = query(client, 'A', desc=['CSF', 'brain'], suffix='probseg')
-    assert found == [
-        'tpl-A_res-1_desc-brain_probseg.nii.gz',
-        'tpl-A_res-1_label-CSF_probseg.nii.gz',
-    ]
+    assert found == ['tpl-A_res-1_desc-brain_probseg.nii.gz']
     assert len(warned) == 1
-    assert "ls('A', suffix='probseg', label='CSF')" in warned[0]
+    assert warned[0].startswith('This query matches current names and returns only those')
+    assert (
+        'tpl-A/tpl-A_res-01_desc-CSF_probseg.nii.gz, now '
+        'tpl-A/tpl-A_res-1_label-CSF_probseg.nii.gz. Query it with '
+        "ls('A', resolution=1, label='CSF', suffix='probseg', extension='.nii.gz')."
+    ) in warned[0]
 
-    # Entities required absent or present are read in current names: no warnings
-    current = (['tpl-A_res-1_desc-brain_probseg.nii.gz'], [])
-    assert query(client, 'A', label=None, suffix='probseg') == current
-    assert query(client, 'A', desc=Query.ANY, suffix='probseg') == current
-    # Removed files are served to queries that find nothing else
-    assert query(client, 'A', suffix='mask') == (['tpl-A_desc-brain_mask.nii.gz'], [])
+    # Entities required absent or present are read in current names too
+    for filters in ({'label': None}, {'desc': Query.ANY}):
+        found, warned = query(client, 'A', suffix='probseg', **filters)
+        assert found == ['tpl-A_res-1_desc-brain_probseg.nii.gz']
+        assert 'now tpl-A/tpl-A_res-1_label-GM_probseg.nii.gz' in warned[0]
+    # Files removed from the Archive are listed, not returned
+    found, warned = query(client, 'A', suffix='mask')
+    assert found == ['tpl-A_desc-brain_mask.nii.gz']
+    assert 'tpl-A/tpl-A_desc-old_mask.nii.gz, removed from the Archive' in warned[0]
+    # No old name matches: no warning
+    assert query(client, 'A', label='CSF', suffix='probseg') == (
+        ['tpl-A_res-1_label-CSF_probseg.nii.gz'],
+        [],
+    )
+
+
+# MNI152Lin: res-02 became res-2, but its SPM12 images (res-02 too) became res-3
+INDEX_ROWS = [
+    ('tpl-A/tpl-A_res-02_T1w.nii.gz', 'tpl-A/tpl-A_res-2_T1w.nii.gz'),
+    ('tpl-A/tpl-A_desc-SPM12_res-02_T1w.nii.gz', 'tpl-A/tpl-A_res-3_desc-SPM12_T1w.nii.gz'),
+]
+
+
+@pytest.mark.parametrize('migrated', [True, False])
+def test_index_reused_by_a_rename(tmp_path, migrated):
+    if migrated:
+        home = v2_home(tmp_path / 'home')
+        write_files(
+            home,
+            {
+                'renames.tsv': renames_tsv([*RENAMES, *INDEX_ROWS]).encode(),
+                **{new: b'' for _, new in INDEX_ROWS},
+            },
+        )
+    else:
+        home = legacy_home(tmp_path / 'home')
+        write_files(
+            home,
+            {
+                '.templateflow/renames.tsv': renames_tsv([*RENAMES, *INDEX_ROWS]).encode(),
+                **{old: b'' for old, _ in INDEX_ROWS},
+            },
+        )
+    client = client_for(home)
+    t1w, spm12 = (
+        [new.split('/')[1] for _, new in INDEX_ROWS]
+        if migrated
+        else [old.split('/')[1] for old, _ in INDEX_ROWS]
+    )
+
+    # A current query: the current file only, and a note on the SPM12 image
+    found, warned = query(client, 'A', resolution=2, suffix='T1w')
+    assert found == [t1w]
+    assert len(warned) == 1
+    assert (
+        'tpl-A/tpl-A_desc-SPM12_res-02_T1w.nii.gz, now '
+        'tpl-A/tpl-A_res-3_desc-SPM12_T1w.nii.gz. Query it with '
+        "ls('A', resolution=3, desc='SPM12', suffix='T1w', extension='.nii.gz')."
+    ) in warned[0]
+    assert query(client, 'A', resolution=2, desc=None, suffix='T1w') == ([t1w], [])
+    assert query(client, 'A', resolution=3, suffix='T1w') == ([spm12], [])
+
+    # An old query: no current name matches it
+    found, warned = query(client, 'A', resolution=2, desc='SPM12', suffix='T1w')
+    assert found == [spm12]
+    assert warned[0].startswith('This query found files by names TemplateFlow no longer uses')
+    assert "ls('A', resolution=3, desc='SPM12', suffix='T1w')" in warned[0]
 
 
 def test_warning_points_at_caller(tmp_path):
@@ -239,6 +303,11 @@ def test_removed_file_in_v2_home(tmp_path, monkeypatch):
     with pytest.warns(TemplateFlowAliasWarning):
         path = client.get('A', desc='old', suffix='mask')
     assert path.read_bytes() == b'old mask'
+    # Notes give the query in the call that was made
+    with pytest.warns(
+        TemplateFlowAliasWarning, match=r"get\('A', suffix='probseg', label='CSF'\)"
+    ):
+        client.get('A', desc='CSF', suffix='probseg')
 
     # Purged files are not served
     assert query(client, 'A', desc='bad', suffix='mask') == ([], [])
@@ -270,7 +339,7 @@ def test_new_query_in_legacy_home(tmp_path):
 
 
 def test_current_value_beside_old_files(tmp_path):
-    """In legacy homes, current values add old files to what a query finds."""
+    """In legacy homes, queries are read by the current names of the files they hold."""
     home = legacy_home(tmp_path / 'home')
     (home / 'tpl-A' / 'tpl-A_res-01_label-WM_probseg.nii.gz').write_bytes(b'')
     client = client_for(home)
@@ -279,9 +348,13 @@ def test_current_value_beside_old_files(tmp_path):
         ['tpl-A_res-01_desc-CSF_probseg.nii.gz', 'tpl-A_res-01_label-WM_probseg.nii.gz'],
         [],
     )
-    # Entities required present are read in the home's names
+    # Entities required present too: desc-CSF and desc-GM are label-CSF and label-GM now
     assert query(client, 'A', label=Query.ANY, suffix='probseg') == (
-        ['tpl-A_res-01_label-WM_probseg.nii.gz'],
+        [
+            'tpl-A_res-01_desc-CSF_probseg.nii.gz',
+            'tpl-A_res-01_desc-GM_probseg.nii.gz',
+            'tpl-A_res-01_label-WM_probseg.nii.gz',
+        ],
         [],
     )
 
@@ -309,7 +382,7 @@ def test_both_names_in_legacy_home(tmp_path):
         (
             'tpl-A_res-01_label-CSF_probseg.nii.gz',
             'tpl-A_res-01_label-CSF_probseg.nii.gz',
-            ['tpl-A_res-01_label-CSF_probseg.nii.gz'],
+            ['tpl-A_res-01_desc-GM_probseg.nii.gz', 'tpl-A_res-01_label-CSF_probseg.nii.gz'],
         ),
     ],
 )
@@ -331,7 +404,7 @@ def test_merged_copies_in_legacy_home(tmp_path, copy, expected, labeled):
     client = client_for(home)
 
     assert query(client, 'A', label='CSF', suffix='probseg') == ([expected], [])
-    # Entities required present are read in the home's names, if it has such files
+    # Entities required present are read by current names: one file per current name
     assert query(client, 'A', label=Query.ANY, suffix='probseg') == (labeled, [])
 
 

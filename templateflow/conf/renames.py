@@ -247,31 +247,6 @@ def match_entities(entities: Mapping, query: Mapping) -> bool:
     return next(_mismatches(entities, query), None) is None
 
 
-def named_by_value(query: Mapping, entities: Mapping, other: Mapping) -> bool:
-    """Whether ``query`` names a file by a value that its ``other`` name lacks.
-
-    ``entities`` match ``query``, and ``other`` (the file's name in the other
-    generation) fails it on an entity whose value ``query`` states, such as
-    ``desc='CSF'``. Failing only where ``query`` requires an entity to be absent
-    (``None``) or present (``Query.ANY``) does not count: ``other`` may be the name
-    such a query means.
-
-    >>> from bids.layout import Query
-    >>> old = path_entities('tpl-A/tpl-A_res-01_desc-CSF_probseg.nii.gz')
-    >>> new = path_entities('tpl-A/tpl-A_res-1_label-CSF_probseg.nii.gz')
-    >>> named_by_value({'desc': ['CSF', 'brain'], 'suffix': 'probseg'}, old, new)
-    True
-    >>> named_by_value({'label': None, 'suffix': 'probseg'}, old, new)
-    False
-    >>> named_by_value({'desc': Query.ANY, 'suffix': 'probseg'}, old, new)
-    False
-
-    """
-    return any(
-        stated and entities.get(name) is not None for name, stated in _mismatches(other, query)
-    )
-
-
 def _mismatches(entities: Mapping, query: Mapping) -> Iterator[tuple[str, bool]]:
     """Entities on which a file fails a query, and whether the query states their value."""
     from bids.layout import Query
@@ -336,13 +311,13 @@ def replacement_query(query: Mapping, old: Mapping, new: Mapping) -> dict:
     return out
 
 
-def format_query(template, query: Mapping) -> str:
+def format_query(template, query: Mapping, call: str = 'ls') -> str:
     """A query as the call that makes it.
 
     >>> format_query('A', {'label': 'CSF', 'resolution': 1})
     "ls('A', label='CSF', resolution=1)"
-    >>> format_query('A', {'from': 'B', 'suffix': 'xfm'})
-    "ls('A', suffix='xfm', **{'from': 'B'})"
+    >>> format_query('A', {'from': 'B', 'suffix': 'xfm'}, 'get')
+    "get('A', suffix='xfm', **{'from': 'B'})"
 
     """
     from keyword import iskeyword
@@ -352,4 +327,4 @@ def format_query(template, query: Mapping) -> str:
     reserved = {k: v for k, v in query.items() if iskeyword(k)}
     if reserved:
         args.append(f'**{reserved!r}')
-    return f'ls({", ".join(args)})'
+    return f'{call}({", ".join(args)})'
