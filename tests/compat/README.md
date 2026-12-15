@@ -111,9 +111,12 @@ several missing files, 25.x fetches every other one with DataLad and the rest fr
 over their annex symlinks, which leaves the template's checkout modified and out of
 `datalad update`'s reach (MouseIn's `inv-1` and `inv-2` MP2RAGE images).
 
-The sample table renames `tpl-MNI152Lin` files as the 2.0 rules do: `res-01` to
-`res-1` (entities kept), entity order with `res` (kept), `PET` to `pet` and
-`desc-head` to `label-head` (entities changed), one removed file (`n/a`) and one purged.
+The sample table makes up a later migration of `tpl-MNI152NLin2009cSym`, whose images
+kept their names in TemplateFlow 2.0 (so no row of the Archive's `renames.tsv` names
+them): `res-1` to `res-01` (entities kept), entity order with `res` (kept), `PD` to `PDw`
+and `desc-eye` to `label-eye` (entities changed), one removed file (`n/a`) and one purged.
+Every template is at TemplateFlow 2.0, so these rows go against its rules (`res-01`, the
+order of entities); they exercise the clients, they are not a plan.
 It also removes a text file, the brainnetome lookup table of `tpl-fsaverage` (`n/a`),
 which that template's 2.0 migration rewrote in place after 25.0.4 and 25.1.2 were
 released. Results compare the whole file (its sha256).

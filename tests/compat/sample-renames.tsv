@@ -1,9 +1,9 @@
 old_path	new_path
-tpl-MNI152Lin/tpl-MNI152Lin_res-01_T1w.nii.gz	tpl-MNI152Lin/tpl-MNI152Lin_res-1_T1w.nii.gz
-tpl-MNI152Lin/tpl-MNI152Lin_res-01_desc-brain_mask.nii.gz	tpl-MNI152Lin/tpl-MNI152Lin_res-1_desc-brain_mask.nii.gz
-tpl-MNI152Lin/tpl-MNI152Lin_desc-SPM12_res-02_T1w.nii.gz	tpl-MNI152Lin/tpl-MNI152Lin_res-2_desc-SPM12_T1w.nii.gz
-tpl-MNI152Lin/tpl-MNI152Lin_desc-SPM12_res-02_PET.nii.gz	tpl-MNI152Lin/tpl-MNI152Lin_res-2_desc-SPM12_pet.nii.gz
-tpl-MNI152Lin/tpl-MNI152Lin_res-01_desc-head_mask.nii.gz	tpl-MNI152Lin/tpl-MNI152Lin_res-1_label-head_mask.nii.gz
-tpl-MNI152Lin/tpl-MNI152Lin_desc-SPM12_res-02_SPECT.nii.gz	n/a
+tpl-MNI152NLin2009cSym/tpl-MNI152NLin2009cSym_res-1_T1w.nii.gz	tpl-MNI152NLin2009cSym/tpl-MNI152NLin2009cSym_res-01_T1w.nii.gz
+tpl-MNI152NLin2009cSym/tpl-MNI152NLin2009cSym_res-1_desc-brain_mask.nii.gz	tpl-MNI152NLin2009cSym/tpl-MNI152NLin2009cSym_res-01_desc-brain_mask.nii.gz
+tpl-MNI152NLin2009cSym/tpl-MNI152NLin2009cSym_res-1_label-CSF_probseg.nii.gz	tpl-MNI152NLin2009cSym/tpl-MNI152NLin2009cSym_label-CSF_res-01_probseg.nii.gz
+tpl-MNI152NLin2009cSym/tpl-MNI152NLin2009cSym_res-1_PD.nii.gz	tpl-MNI152NLin2009cSym/tpl-MNI152NLin2009cSym_res-1_PDw.nii.gz
+tpl-MNI152NLin2009cSym/tpl-MNI152NLin2009cSym_res-1_desc-eye_mask.nii.gz	tpl-MNI152NLin2009cSym/tpl-MNI152NLin2009cSym_res-1_label-eye_mask.nii.gz
+tpl-MNI152NLin2009cSym/tpl-MNI152NLin2009cSym_res-1_label-GM_probseg.nii.gz	n/a
 tpl-fsaverage/tpl-fsaverage_atlas-brainnetome_dseg.tsv	n/a
-tpl-MNI152Lin/tpl-MNI152Lin_desc-SPM12_res-02_epi.nii.gz	purge
+tpl-MNI152NLin2009cSym/tpl-MNI152NLin2009cSym_res-1_label-WM_probseg.nii.gz	purge

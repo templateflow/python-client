@@ -18,7 +18,7 @@ def test_ls_one(runner):
     lines = result.stdout.strip().splitlines()
     assert len(lines) == 1
 
-    assert 'tpl-MNI152Lin/tpl-MNI152Lin_res-01_T1w.nii.gz' in lines[0]
+    assert 'tpl-MNI152Lin/tpl-MNI152Lin_res-1_T1w.nii.gz' in lines[0]
 
     path = Path(lines[0])
 
@@ -32,8 +32,8 @@ def test_ls_multi(runner):
     lines = result.stdout.strip().splitlines()
     assert len(lines) == 2
 
-    assert 'tpl-MNI152Lin/tpl-MNI152Lin_res-01_T1w.nii.gz' in lines[0]
-    assert 'tpl-MNI152Lin/tpl-MNI152Lin_res-01_T2w.nii.gz' in lines[1]
+    assert 'tpl-MNI152Lin/tpl-MNI152Lin_res-1_T1w.nii.gz' in lines[0]
+    assert 'tpl-MNI152Lin/tpl-MNI152Lin_res-1_T2w.nii.gz' in lines[1]
 
     paths = [Path(line) for line in lines]
 
@@ -46,12 +46,12 @@ def test_get_one(runner):
     # One result, possible download status before
     lines = result.stdout.strip().splitlines()[-2:]
 
-    assert 'tpl-MNI152Lin/tpl-MNI152Lin_res-01_T1w.nii.gz' in lines[0]
+    assert 'tpl-MNI152Lin/tpl-MNI152Lin_res-1_T1w.nii.gz' in lines[0]
 
     path = Path(lines[0])
 
     stat_res = path.stat()
-    assert stat_res.st_size == 10669511
+    assert stat_res.st_size == 11410729
 
 
 def test_get_multi(runner):
@@ -60,13 +60,13 @@ def test_get_multi(runner):
     # Two result, possible download status before
     lines = result.stdout.strip().splitlines()[-3:]
 
-    assert 'tpl-MNI152Lin/tpl-MNI152Lin_res-01_T1w.nii.gz' in lines[0]
-    assert 'tpl-MNI152Lin/tpl-MNI152Lin_res-01_T2w.nii.gz' in lines[1]
+    assert 'tpl-MNI152Lin/tpl-MNI152Lin_res-1_T1w.nii.gz' in lines[0]
+    assert 'tpl-MNI152Lin/tpl-MNI152Lin_res-1_T2w.nii.gz' in lines[1]
 
     paths = [Path(line) for line in lines]
 
     stats = [path.stat() for path in paths]
-    assert [stat_res.st_size for stat_res in stats] == [10669511, 10096230]
+    assert [stat_res.st_size for stat_res in stats] == [11410729, 10792671]
 
 
 def test_config(runner):
