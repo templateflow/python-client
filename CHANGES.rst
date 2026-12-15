@@ -1,5 +1,5 @@
-Unreleased (26.0.0)
-===================
+26.0.0 (December 15, 2026)
+==========================
 TemplateFlow 2.0 file names: the client reads the v2 skeleton and resolves old names.
 
 * Python 3.13 or newer, following `SPEC 0 <https://scientific-python.org/specs/spec-0000/>`__
@@ -46,6 +46,8 @@ TemplateFlow 2.0 file names: the client reads the v2 skeleton and resolves old n
   default client's value), and CLI pages that describe the commands as they behave.
   ``autoupdate`` (``TEMPLATEFLOW_AUTOUPDATE``) is documented as having no effect, as
   in earlier releases.
+* DOC: The example notebooks (``docs/notebooks``) query the TemplateFlow 2.0 names and
+  show ``get_atlas_metadata()``; their stored outputs come from 26.0.0rc3.
 * MAINT: A compatibility matrix (``tests/compat``, workflow *Compatibility*) runs the
   released clients and this one against an Archive before and after a renames table,
   in S3 and DataLad homes. It replays a proposed table before it is merged, text files
