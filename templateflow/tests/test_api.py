@@ -100,7 +100,6 @@ mni2009_urls = [
     'https://doi.org/10.1016/j.neuroimage.2010.07.033',
     'https://doi.org/10.1016/S1053-8119(09)70884-5',
     'http://nist.mni.mcgill.ca/?p=904',
-    'https://doi.org/10.1007/3-540-48714-X_16',
 ]
 
 mni2009_fbib = """\
@@ -119,19 +118,8 @@ title={Unbiased average age-appropriate atlases for pediatric studies},
 journal={NeuroImage}
 }"""
 
-mni2009_lbib = """\
-@inbook{Collins_1999,
-DOI={10.1007/3-540-48714-x_16},
-url={https://doi.org/10.1007/3-540-48714-X_16},
-year={1999},
-publisher={Springer Berlin Heidelberg},
-pages={210–223},
-ISBN={9783540487142},
-ISSN={0302-9743}
-author={Collins, D. Louis and Zijdenbos, Alex P. and Baaré, Wim F. C. and Evans, Alan C.},
-title={ANIMAL+INSECT: Improved Cortical Structure Segmentation},
-booktitle={Information Processing in Medical Imaging}
-}"""
+# TemplateFlow 2.0 dropped ANIMAL+INSECT: the last item is the MNI page, a plain link
+mni2009_lbib = 'http://nist.mni.mcgill.ca/?p=904'
 
 # fsLR's description pins the HCPpipelines commit that holds its meshes (TemplateFlow 2.0)
 fslr_hcp = (
