@@ -15,8 +15,9 @@ home is created from the skeleton bundled with the client. Operations:
     ``templateflow.conf.update()``; ``migrate`` only for clients that have it.
 ``{"op": "files"}``
     The files of the home (not hidden), with their sizes.
-``{"op": "bundled"}``
-    The names in the skeleton bundled with the client.
+``{"op": "bundled", "text": false}``
+    The names in the skeleton bundled with the client; with ``text``, the sha256 of each
+    file it holds in full (annexed files are empty there).
 
 Only uses the API that every client in the matrix has (25.0 and later).
 """
@@ -106,7 +107,7 @@ def op_files():
     }
 
 
-def op_bundled():
+def op_bundled(text=False):
     from zipfile import ZipFile
 
     import templateflow
@@ -114,6 +115,12 @@ def op_bundled():
     conf = Path(templateflow.__file__).parent / 'conf'
     name = 'templateflow-skel-v2.zip' if (conf / 'templateflow-skel-v2.zip').exists() else ''
     with ZipFile(conf / (name or 'templateflow-skel.zip')) as zf:
+        if text:
+            return {
+                i.filename: hashlib.sha256(zf.read(i)).hexdigest()
+                for i in zf.infolist()
+                if not i.is_dir() and i.file_size
+            }
         return sorted(n for n in zf.namelist() if not n.endswith('/'))
 
 

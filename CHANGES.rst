@@ -48,7 +48,9 @@ TemplateFlow 2.0 file names: the client reads the v2 skeleton and resolves old n
   names several files (25.x does not know ``stat``) must find the same files after the
   table as before. Rows of files that no query can name (pages under ``docs/``, scripts)
   keep their S3 keys and stay out of the query tests. Tables of any size replay (the
-  operations reach each client on stdin).
+  operations reach each client on stdin). Released clients in S3 homes are expected to
+  keep the bundled bytes of text files the Archive changed in place after their release,
+  since they never replace a file their home holds.
 * MAINT: The documentation builds on CircleCI again: Python 3.13, the ``doc`` extra
   instead of a conda environment, and pandoc for the notebooks.
 

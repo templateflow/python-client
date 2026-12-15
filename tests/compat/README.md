@@ -44,6 +44,11 @@ The server serves one state at a time:
 Released clients 25.0 and older save S3's error body as the file when a key is missing,
 and never download it again; the tests count that as a miss.
 
+Released clients create their home from the skeleton they bundle and never replace a
+file the home holds, even when `update()` asks to overwrite: a text file that the Archive
+changed in place after their release keeps its bundled bytes in their homes, and the tests
+of released clients in S3 homes expect those bytes.
+
 ## Running it
 
 ```bash
@@ -109,8 +114,9 @@ over their annex symlinks, which leaves the template's checkout modified and out
 The sample table renames `tpl-MNI152Lin` files as the 2.0 rules do: `res-01` to
 `res-1` (entities kept), entity order with `res` (kept), `PET` to `pet` and
 `desc-head` to `label-head` (entities changed), one removed file (`n/a`) and one purged.
-It also removes a text file, the brainnetome lookup table of `tpl-fsaverage` (`n/a`), as
-that template's migration does. Results compare the whole file (its sha256).
+It also removes a text file, the brainnetome lookup table of `tpl-fsaverage` (`n/a`),
+which that template's 2.0 migration rewrote in place after 25.0.4 and 25.1.2 were
+released. Results compare the whole file (its sha256).
 
 Files the Archive already froze (`n/a` rows of its `renames.tsv`, such as the CerebA table
 of `tpl-MNI152NLin2009cSym`) go in an earlier commit of their template, with the bytes the
