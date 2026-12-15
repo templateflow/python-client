@@ -27,10 +27,6 @@ The archive is indexed by a superdataset, which can be installed with::
 
   $ datalad install -r https://github.com/templateflow/templateflow.git
 
-or just::
-
-  $ datalad install -r ///templateflow
-
 Please note the ``-r`` modifier, which will automatically install all the
 subdatasets.
 In this case, subdatasets (sub-folders) are the individual templates
@@ -39,22 +35,19 @@ If the operation finished successfully, you should be able to change directories
 into templateflow and see something like::
 
   $ cd templateflow/
-  $ ls -lh
-  total 76K
-  -rw-rw-r--  1 oesteban oesteban  122 Sep  8 10:42 dataset_description.json
-  drwxrwxr-x  4 oesteban oesteban 4.0K Sep  8 10:43 tpl-fsaverage
-  drwxrwxr-x  5 oesteban oesteban 4.0K Sep  8 10:43 tpl-fsLR
-  drwxrwxr-x  5 oesteban oesteban 4.0K Sep  8 10:42 tpl-MNI152Lin
-  drwxrwxr-x  5 oesteban oesteban  16K Sep  8 10:42 tpl-MNI152NLin2009cAsym
-  drwxrwxr-x  5 oesteban oesteban 4.0K Sep  8 10:42 tpl-MNI152NLin2009cSym
-  drwxrwxr-x  5 oesteban oesteban  12K Sep  8 10:42 tpl-MNI152NLin6Asym
-  drwxrwxr-x  5 oesteban oesteban 4.0K Sep  8 10:42 tpl-MNI152NLin6Sym
-  drwxrwxr-x 16 oesteban oesteban 4.0K Sep  8 10:43 tpl-MNIInfant
-  drwxrwxr-x 11 oesteban oesteban 4.0K Sep  8 10:43 tpl-MNIPediatricAsym
-  drwxrwxr-x  5 oesteban oesteban 4.0K Sep  8 10:43 tpl-NKI
-  drwxrwxr-x  4 oesteban oesteban 4.0K Sep  8 10:43 tpl-OASIS30ANTs
-  drwxrwxr-x  4 oesteban oesteban 4.0K Sep  8 10:43 tpl-PNC
-  drwxrwxr-x  5 oesteban oesteban 4.0K Sep  8 10:43 tpl-WHS
+  $ ls
+  README.md                 tpl-MNI152NLin2009cSym  tpl-RESILIENT
+  dataset_description.json  tpl-MNI152NLin6Asym     tpl-SUIT
+  docs                      tpl-MNI152NLin6Sym      tpl-UNCInfant
+  renames.tsv               tpl-MNI305              tpl-VALiDATe29
+  templates.tsv             tpl-MNIColin27          tpl-WHS
+  tpl-Fischer344            tpl-MNIInfant           tpl-dhcpAsym
+  tpl-MNI152Lin             tpl-MNIPediatricAsym    tpl-dhcpSym
+  tpl-MNI152NLin2009aAsym   tpl-MouseIn             tpl-dhcpVol
+  tpl-MNI152NLin2009aSym    tpl-NKI                 tpl-fsLR
+  tpl-MNI152NLin2009bAsym   tpl-NMT31Sym            tpl-fsaverage
+  tpl-MNI152NLin2009bSym    tpl-OASIS30ANTs         tpl-onavg
+  tpl-MNI152NLin2009cAsym   tpl-PNC
 
 .. important ::
 
@@ -86,25 +79,40 @@ search with tools like ``find`` or ``tree``::
   tpl-MNI152Lin
   ├── CHANGES
   ├── LICENSE
+  ├── README.md
   ├── scripts
   │   ├── headmask.py
   │   ├── normalize.py
+  │   ├── restore_anatomicals.py
+  │   ├── restore_spm12.py
   │   └── sanitize.py
   ├── template_description.json
-  ├── tpl-MNI152Lin_res-01_desc-brain_mask.nii.gz -> .git/annex/objects/J4/J9/URL-s131839--https&c%%files.osf.io%v1%resourc-4a92beb360af57cc397642c99e4f34ee/URL-s131839--https&c%%files.osf.io%v1%resourc-4a92beb360af57cc397642c99e4f34ee
-  ├── tpl-MNI152Lin_res-01_desc-head_mask.nii.gz -> .git/annex/objects/j3/Jw/URL-s168509--https&c%%files.osf.io%v1%resourc-2e366aff039e485ce73875dd1fc912fd/URL-s168509--https&c%%files.osf.io%v1%resourc-2e366aff039e485ce73875dd1fc912fd
-  ├── tpl-MNI152Lin_res-01_PD.nii.gz -> .git/annex/objects/5m/4z/URL-s10250635--https&c%%files.osf.io%v1%resourc-d38cc6938c26e9389a1a9acf03f5a4b6/URL-s10250635--https&c%%files.osf.io%v1%resourc-d38cc6938c26e9389a1a9acf03f5a4b6
-  ├── tpl-MNI152Lin_res-01_T1w.nii.gz -> .git/annex/objects/pM/Fm/URL-s10669511--https&c%%files.osf.io%v1%resourc-2e59511114a1686f937e0127af887b83/URL-s10669511--https&c%%files.osf.io%v1%resourc-2e59511114a1686f937e0127af887b83
-  ├── tpl-MNI152Lin_res-01_T2w.nii.gz -> .git/annex/objects/63/jK/URL-s10096230--https&c%%files.osf.io%v1%resourc-7ee9c493542a55d96d28d55d57a3ee52/URL-s10096230--https&c%%files.osf.io%v1%resourc-7ee9c493542a55d96d28d55d57a3ee52
-  ├── tpl-MNI152Lin_res-02_desc-brain_mask.nii.gz -> .git/annex/objects/vj/pW/URL-s25649--https&c%%files.osf.io%v1%resourc-ebe0f869bd33c9dd7d983a73f7704326/URL-s25649--https&c%%files.osf.io%v1%resourc-ebe0f869bd33c9dd7d983a73f7704326
-  ├── tpl-MNI152Lin_res-02_desc-head_mask.nii.gz -> .git/annex/objects/7q/gF/URL-s32857--https&c%%files.osf.io%v1%resourc-4c79972ef82dfaa9070522b558a8411c/URL-s32857--https&c%%files.osf.io%v1%resourc-4c79972ef82dfaa9070522b558a8411c
-  ├── tpl-MNI152Lin_res-02_PD.nii.gz -> .git/annex/objects/1m/jq/URL-s1411464--https&c%%files.osf.io%v1%resourc-95c7dabef32603e9f1d4f3f9cb92b800/URL-s1411464--https&c%%files.osf.io%v1%resourc-95c7dabef32603e9f1d4f3f9cb92b800
-  ├── tpl-MNI152Lin_res-02_T1w.nii.gz -> .git/annex/objects/Wf/Fx/URL-s1448817--https&c%%files.osf.io%v1%resourc-2ba5a81206dff8bbf84fb319ed1d7201/URL-s1448817--https&c%%files.osf.io%v1%resourc-2ba5a81206dff8bbf84fb319ed1d7201
-  └── tpl-MNI152Lin_res-02_T2w.nii.gz -> .git/annex/objects/X8/Fv/URL-s1375781--https&c%%files.osf.io%v1%resourc-6f1f3ad0441ef1200307a70b32b4f303/URL-s1375781--https&c%%files.osf.io%v1%resourc-6f1f3ad0441ef1200307a70b32b4f303
-  
-  1 directory, 16 files
+  ├── tpl-MNI152Lin_res-1_desc-brain_mask.nii.gz -> .git/annex/objects/q0/Mg/MD5E-s131839--6a80080a52e92a58540d0103af422275.nii.gz/MD5E-s131839--6a80080a52e92a58540d0103af422275.nii.gz
+  ├── tpl-MNI152Lin_res-1_desc-head_mask.nii.gz -> .git/annex/objects/1g/XK/MD5E-s168509--089a7d2236e39a194b6b13000968af0a.nii.gz/MD5E-s168509--089a7d2236e39a194b6b13000968af0a.nii.gz
+  ├── tpl-MNI152Lin_res-1_PD.nii.gz -> .git/annex/objects/W1/Z5/MD5E-s10928465--165d9f6ee963a905c0c990486b5a09ef.nii.gz/MD5E-s10928465--165d9f6ee963a905c0c990486b5a09ef.nii.gz
+  ├── tpl-MNI152Lin_res-1_T1w.nii.gz -> .git/annex/objects/kK/zk/MD5E-s11410729--4b982a6fda08f05abfd92c76020e7382.nii.gz/MD5E-s11410729--4b982a6fda08f05abfd92c76020e7382.nii.gz
+  ├── tpl-MNI152Lin_res-1_T2w.nii.gz -> .git/annex/objects/W7/z6/MD5E-s10792671--51f3fcf8fc1995c18ffdb41f0473db8d.nii.gz/MD5E-s10792671--51f3fcf8fc1995c18ffdb41f0473db8d.nii.gz
+  ├── tpl-MNI152Lin_res-2_desc-brain_mask.nii.gz -> .git/annex/objects/p3/8w/MD5E-s25649--80eed30cae5fca717a15eef684d2e0dd.nii.gz/MD5E-s25649--80eed30cae5fca717a15eef684d2e0dd.nii.gz
+  ├── tpl-MNI152Lin_res-2_desc-head_mask.nii.gz -> .git/annex/objects/xz/mJ/MD5E-s32857--b77860487be3d3718440ab7cf4e7ce8b.nii.gz/MD5E-s32857--b77860487be3d3718440ab7cf4e7ce8b.nii.gz
+  ├── tpl-MNI152Lin_res-2_PD.nii.gz -> .git/annex/objects/29/ZF/MD5E-s1597920--af352b4160cd16fd448fdb3a7d44f48d.nii.gz/MD5E-s1597920--af352b4160cd16fd448fdb3a7d44f48d.nii.gz
+  ├── tpl-MNI152Lin_res-2_T1w.nii.gz -> .git/annex/objects/pp/75/MD5E-s1624495--dfabd89fcd6362d1e6247fe059bb0935.nii.gz/MD5E-s1624495--dfabd89fcd6362d1e6247fe059bb0935.nii.gz
+  ├── tpl-MNI152Lin_res-2_T2w.nii.gz -> .git/annex/objects/F6/mk/MD5E-s1574832--eee4cd55abb9ab7d7ec96b1e916dfbe5.nii.gz/MD5E-s1574832--eee4cd55abb9ab7d7ec96b1e916dfbe5.nii.gz
+  ├── tpl-MNI152Lin_res-3_desc-SPM12_epi.json
+  ├── tpl-MNI152Lin_res-3_desc-SPM12_epi.nii.gz -> .git/annex/objects/Zm/G5/MD5E-s319194--a4748d032e9487c0a52330001917d287.nii.gz/MD5E-s319194--a4748d032e9487c0a52330001917d287.nii.gz
+  ├── tpl-MNI152Lin_res-3_desc-SPM12_PDw.json
+  ├── tpl-MNI152Lin_res-3_desc-SPM12_PDw.nii.gz -> .git/annex/objects/1W/j3/MD5E-s426285--f91d47d68fea926d48a13210d4130486.nii.gz/MD5E-s426285--f91d47d68fea926d48a13210d4130486.nii.gz
+  ├── tpl-MNI152Lin_res-3_desc-SPM12_pet.json
+  ├── tpl-MNI152Lin_res-3_desc-SPM12_pet.nii.gz -> .git/annex/objects/95/wW/MD5E-s448546--1804f3b42f895edd9cf8862b5c3d541c.nii.gz/MD5E-s448546--1804f3b42f895edd9cf8862b5c3d541c.nii.gz
+  ├── tpl-MNI152Lin_res-3_desc-SPM12_SPECT.json
+  ├── tpl-MNI152Lin_res-3_desc-SPM12_SPECT.nii.gz -> .git/annex/objects/kG/68/MD5E-s934208--b9c51cfa58b5c15565f33d9d6e3391ec.nii.gz/MD5E-s934208--b9c51cfa58b5c15565f33d9d6e3391ec.nii.gz
+  ├── tpl-MNI152Lin_res-3_desc-SPM12_T1w.json
+  ├── tpl-MNI152Lin_res-3_desc-SPM12_T1w.nii.gz -> .git/annex/objects/G6/PG/MD5E-s448679--078e0789206d8e19e6bb5ece6c29053e.nii.gz/MD5E-s448679--078e0789206d8e19e6bb5ece6c29053e.nii.gz
+  ├── tpl-MNI152Lin_res-3_desc-SPM12_T2w.json
+  └── tpl-MNI152Lin_res-3_desc-SPM12_T2w.nii.gz -> .git/annex/objects/5f/m3/MD5E-s366565--95678e84fc273918537ce6fe09adc3d2.nii.gz/MD5E-s366565--95678e84fc273918537ce6fe09adc3d2.nii.gz
 
-If your terminal has advanced coloring, you will also see that only the two
+  2 directories, 31 files
+
+If your terminal has advanced coloring, you will also see that only the three
 links ending with ``_T1w.nii.gz`` are not "broken" links.
-This is because we did ``datalad get`` on both of them in the previous step.
+This is because we did ``datalad get`` on the three of them in the previous step.
 DataLad only pulls the actual file objects when they are requested.
