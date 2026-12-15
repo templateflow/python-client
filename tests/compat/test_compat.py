@@ -263,24 +263,49 @@ def twins(client, paths, files: dict) -> set[str]:
     return {p for p in paths if [n for n in named(queries[p], files, p) if n != p]}
 
 
-def assert_found(result: dict, path: str, expected: bytes, files: dict | None = None):
+def assert_found(
+    result: dict,
+    path: str,
+    expected: bytes,
+    files: dict | None = None,
+    held: dict[str, str] | None = None,
+):
     """The client found ``path``, with content ``expected``.
 
     With ``files`` (path to content, the Archive the client saw before the table), a query
     that also names other files of it finds them all, as it did before: the table must not
-    change what a client gets, even where the client cannot tell files apart.
+    change what a client gets, even where the client cannot tell files apart. ``held``
+    (path to sha256) gives the content of the text files the client's home keeps from its
+    bundled skeleton (:func:`held`), in place of the Archive's.
     """
+    held = held or {}
+
+    def sha(p: str, data: bytes) -> str:
+        return held.get(p) or hashlib.sha256(data).hexdigest()
+
     assert result['error'] is None, result
     twins = [p for p in named(result, files, path) if p != path] if files else []
     if twins:
         want = {path: expected, **{p: files[p] for p in twins}}
         assert sorted(result['paths']) == sorted(want), result
-        for found, sha in zip(result['paths'], result['sha256'], strict=True):
-            assert sha == hashlib.sha256(want[found]).hexdigest(), result
+        for found, got in zip(result['paths'], result['sha256'], strict=True):
+            assert got == sha(found, want[found]), result
         return
     assert result['single'], result
     assert result['paths'] == [path], result
-    assert result['sha256'][0] == hashlib.sha256(expected).hexdigest(), result
+    assert result['sha256'][0] == sha(path, expected), result
+
+
+def held(client) -> dict[str, str]:
+    """The sha256 of the text files a released client's home keeps from its bundled
+    skeleton.
+
+    A released client creates its home from the skeleton it bundles and never replaces a
+    file the home has (25.x ``_update_skeleton`` skips it, even with ``overwrite``). A text
+    file the Archive changed in place since that release keeps its bundled bytes in such
+    homes, before and after a table.
+    """
+    return client.run({'op': 'bundled', 'text': True})[0] if client.name in RELEASED else {}
 
 
 # Pinned clients: no update, the bundled skeleton ######################################
@@ -292,9 +317,11 @@ def test_pinned(fixture, server, client_for, name):
     server.serve(fixture.states['after'])
     client = client_for(name)
     rows = need(renamed(fixture, client) + removed(fixture, client), f'names {name} knows')
-    found = client.get(*(old for old, _ in rows))
+    found, kept = client.get(*(old for old, _ in rows)), held(client)
     for old, _ in rows:
-        assert_found(found[old], old, fixture.content('before', old), fixture.files['before'])
+        assert_found(
+            found[old], old, fixture.content('before', old), fixture.files['before'], kept
+        )
     for old, result in client.get(*(o for o, _ in purged(fixture, client))).items():
         assert missed(result), f'{old} is purged, yet {name} downloaded it'
 
@@ -324,9 +351,11 @@ def test_released_update(fixture, server, client_for, name):
     rows = need(renamed(fixture, client) + removed(fixture, client), f'names {name} knows')
     client.files()  # Create the home from the bundled skeleton
     client.update()
-    found = client.get(*(old for old, _ in rows))
+    found, kept = client.get(*(old for old, _ in rows)), held(client)
     for old, _ in rows:
-        assert_found(found[old], old, fixture.content('before', old), fixture.files['before'])
+        assert_found(
+            found[old], old, fixture.content('before', old), fixture.files['before'], kept
+        )
 
 
 @pytest.mark.parametrize('name', RELEASED)
@@ -374,16 +403,20 @@ def test_shared_home(fixture, server, client_for, name, tmp_path):
 
     # Before the table: the released client downloads files by their old names
     server.serve(fixture.states['before'])
-    found = released.get(*(old for old, _ in rows))
+    found, kept = released.get(*(old for old, _ in rows)), held(released)
     for old, _ in rows:
-        assert_found(found[old], old, fixture.content('before', old), fixture.files['before'])
+        assert_found(
+            found[old], old, fixture.content('before', old), fixture.files['before'], kept
+        )
 
     # The table lands; the released client updates and keeps its files
     server.serve(fixture.states['after'])
     released.update()
     found = released.get(*(old for old, _ in rows))
     for old, _ in rows:
-        assert_found(found[old], old, fixture.content('before', old), fixture.files['before'])
+        assert_found(
+            found[old], old, fixture.content('before', old), fixture.files['before'], kept
+        )
 
     # The client under test, without migrating: current queries find the old files; one
     # of them for the old names of one file (byte copies merged into it), and the file
