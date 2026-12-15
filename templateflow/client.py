@@ -38,10 +38,10 @@ from pathlib import Path
 
 from templateflow.conf.cache import CacheConfig, TemplateFlowCache
 from templateflow.conf.renames import (
+    Rename,
     TemplateFlowAliasWarning,
     format_query,
     match_entities,
-    named_by_value,
     path_entities,
     replacement_query,
 )
@@ -173,21 +173,31 @@ class TemplateFlowClient:
         >>> client.ls('fsLR', space='madeup')
         []
 
-        Files renamed by TemplateFlow 2.0 are found by their old names too, with a
+        Queries are read by the names of TemplateFlow 2.0, whatever the home holds: in
+        homes that have not migrated yet, they find the files under their old names.
+        A query that matches no current name finds files by their old names, with a
         :class:`~templateflow.conf.renames.TemplateFlowAliasWarning` that gives the
-        query to use instead (old names stop working in templateflow 27.0). In homes
-        that have not migrated yet, queries with the new names find the old files.
-        A query that finds files by the home's own names adds renamed files only when it
-        names them by a value (``desc='CSF'``), not through an entity it requires absent
-        (``None``) or present (``Query.ANY``).
+        query to use instead (old names stop working in templateflow 27.0). A query
+        that matches current names returns only those files; when old names of other
+        files match it too (files it found before TemplateFlow 2.0), the same warning
+        lists them, with the query that finds each one now.
 
         """
-        paths, notes = self._ls(template, kwargs)
-        _warn_aliases(notes)
+        paths, notes, current = self._ls(template, kwargs)
+        _warn_aliases(notes, current=current)
         return paths
 
-    def _ls(self, template, kwargs) -> tuple[list[Path], list[str]]:
-        """Files matching a query, and notes on the old names it used."""
+    def _ls(self, template, kwargs, call: str = 'ls') -> tuple[list[Path], list[str], bool]:
+        """Files matching a query, notes on the old names it matched, and whether the
+        query is current.
+
+        The 2.0 names decide. A query that matches the 2.0 name of any file returns
+        those files only, wherever the home keeps them (under their old names, in homes
+        that have not migrated); its notes list the files that only an old name matches,
+        which the query found before TemplateFlow 2.0. A query that matches no 2.0 name
+        is an old one: it finds the files its old names match, and its notes give the
+        query to use instead.
+        """
         from bids.layout import Query
         from bids.utils import natural_sort
 
@@ -199,74 +209,63 @@ class TemplateFlowClient:
         found = [Path(p) for p in self.cache.layout.get(return_type='file', **query)]
         renames = self.cache.renames
         root = Path(self.cache.layout.root)
-        paths: list[Path] = []
-        notes: list[str] = []
+        if not renames and (found or self.cache.generation != 'legacy'):
+            return natural_sort(found), [], True
 
+        # Files whose 2.0 name matches, by that name; and the rows of those that only an
+        # old name matches (renamed, removed, or purged with a copy downloaded earlier)
+        current: dict[str, Path] = {}
+        old: dict[str, Rename] = {}
         for path in found:
             row = renames.get(path.relative_to(root).as_posix()) if renames else None
             if row is None:
-                paths.append(path)
-            elif row.renamed:
-                if _present(root / row.new):
-                    continue  # The new name is here: hide the old one
-                paths.append(path)
-                if not match_entities(path_entities(row.new), query):
-                    notes.append(_renamed_note(template, query, row))
-            elif row.removed:
-                paths.append(path)
-                notes.append(_removed_note(row))
+                current.setdefault(path.relative_to(root).as_posix(), path)
+            elif row.renamed and match_entities(path_entities(row.new), query):
+                if not _present(root / row.new):
+                    current.setdefault(row.new, path)  # served under its old name
+            elif row.renamed or row.removed:
+                old[row.old] = row
             elif path.is_file() and path.stat().st_size > 0:
-                # Purged from S3: a copy downloaded earlier is all there is
-                paths.append(path)
-                notes.append(f'{row.old} was removed from the Archive and S3 no longer serves it.')
-
-        if not renames and (paths or self.cache.generation != 'legacy'):
-            return paths, notes
-
-        # A query that found files is read in the home's names: it also finds renamed
-        # files only when it names them by a value of their other name (desc='CSF'),
-        # never through an entity it requires absent (None) or present (Query.ANY).
-        found = bool(paths)
-
-        # Old names (warn) and removed files (served from S3 until 27.0)
-        for row in renames.matching_old(query):
-            if row.renamed and _present(root / row.new):
-                if not found or named_by_value(
-                    query, path_entities(row.old), path_entities(row.new)
+                old[row.old] = row  # purged: a copy downloaded earlier is all there is
+        if renames:
+            # 2.0 names the home holds under old names only: one file per 2.0 name, since
+            # the Archive may merge byte copies into one file (the first row's, unless the
+            # query found one of them already)
+            for row in renames.matching_new(query):
+                if (
+                    row.new not in current
+                    and not _present(root / row.new)
+                    and _present(root / row.old)
                 ):
-                    paths.append(root / row.new)
-                    notes.append(_renamed_note(template, query, row))
-            elif row.removed and not found:
+                    current[row.new] = root / row.old
+            # Old names the home does not hold
+            for row in renames.matching_old(query):
+                if row.old in old or (
+                    row.renamed and match_entities(path_entities(row.new), query)
+                ):
+                    continue
+                if row.removed or _present(root / row.new):
+                    old[row.old] = row
+        # 2.0 tables, downloaded on demand by homes that have not migrated
+        for name in self.cache.v2_only:
+            if not _present(root / name) and match_entities(path_entities(name), query):
+                current.setdefault(name, root / name)
+
+        rows = sorted(old.values(), key=lambda row: row.old)
+        if current:
+            notes = [_also_note(row, call) for row in rows]
+            return natural_sort(set(current.values())), notes, True
+
+        paths: list[Path] = []
+        notes = []
+        for row in rows:
+            if row.renamed:
+                paths.append(root / row.new if _present(root / row.new) else root / row.old)
+                notes.append(_renamed_note(template, query, row, call))
+            else:
                 paths.append(root / row.old)
                 notes.append(_removed_note(row))
-        # New names, in homes that hold the old ones (silent: the query is current). One old
-        # file per new name, since the Archive may merge byte copies into one file: none when
-        # the query found one of them already, else the first row's
-        if found or not paths:
-            rows = renames.matching_new(query)
-            olds: dict[str, Path | None] = {
-                row.new: None for row in rows if root / row.old in paths
-            }
-            for row in rows:
-                if (
-                    row.new not in olds
-                    and _present(root / row.old)
-                    and not _present(root / row.new)
-                    and (
-                        not found
-                        or named_by_value(query, path_entities(row.new), path_entities(row.old))
-                    )
-                ):
-                    olds[row.new] = root / row.old
-            paths += [path for path in olds.values() if path is not None]
-        # 2.0 tables, downloaded on demand by homes that have not migrated
-        if not paths:
-            paths = [
-                root / p
-                for p in self.cache.v2_only
-                if not _present(root / p) and match_entities(path_entities(p), query)
-            ]
-        return natural_sort(set(paths)), notes
+        return natural_sort(set(paths)), notes, False
 
     def get(self, template, raise_empty=False, **kwargs) -> list[Path]:
         """
@@ -326,8 +325,8 @@ class TemplateFlowClient:
 
         """
         # List files available
-        out_file, notes = self._ls(template, kwargs)
-        _warn_aliases(notes)
+        out_file, notes, current = self._ls(template, kwargs, call='get')
+        _warn_aliases(notes, current=current)
 
         if raise_empty and not out_file:
             raise Exception('No results found')
@@ -549,17 +548,42 @@ def _present(path: Path) -> bool:
     return os.path.lexists(path)
 
 
-def _renamed_note(template, query: dict, row) -> str:
+def _renamed_note(template, query: dict, row, call: str = 'ls') -> str:
     replacement = replacement_query(query, path_entities(row.old), path_entities(row.new))
-    return f'{row.old} is now {row.new}. Query it with {format_query(template, replacement)}.'
+    return (
+        f'{row.old} is now {row.new}. Query it with {format_query(template, replacement, call)}.'
+    )
+
+
+def _also_note(row, call: str = 'ls') -> str:
+    """A file only an old name of matches, for a query that found current files."""
+    if row.removed:
+        return (
+            f'{row.old}, removed from the Archive: S3 serves it until templateflow 27.0 '
+            'to queries that match no current name.'
+        )
+    if row.purged:
+        return f'{row.old}, removed from the Archive (S3 no longer serves it).'
+    entities = path_entities(row.new)
+    query = {k: v for k, v in entities.items() if k != 'template'}
+    return (
+        f'{row.old}, now {row.new}. '
+        f'Query it with {format_query(entities["template"], query, call)}.'
+    )
 
 
 def _removed_note(row) -> str:
+    if row.purged:
+        return f'{row.old} was removed from the Archive and S3 no longer serves it.'
     return f'{row.old} was removed from the Archive; S3 serves it until templateflow 27.0.'
 
 
-def _warn_aliases(notes: list[str], limit: int = 3) -> None:
-    """One warning per query, pointing at the caller of ``ls()`` or ``get()``."""
+def _warn_aliases(notes: list[str], current: bool = False, limit: int = 3) -> None:
+    """One warning per query, pointing at the caller of ``ls()`` or ``get()``.
+
+    ``current``: the query matched current names, and the notes list what only old
+    names match (files it found before TemplateFlow 2.0, not returned now).
+    """
     if not notes:
         return
     from warnings import warn
@@ -567,12 +591,14 @@ def _warn_aliases(notes: list[str], limit: int = 3) -> None:
     lines = notes[:limit]
     if len(notes) > limit:
         lines.append(f'... and {len(notes) - limit} more.')
-    warn(
-        'This query found files by names TemplateFlow no longer uses, which stop '
-        'working in templateflow 27.0:\n  ' + '\n  '.join(lines),
-        TemplateFlowAliasWarning,
-        stacklevel=3,
+    header = (
+        'This query matches current names and returns only those files. '
+        'Before TemplateFlow 2.0 it also found:'
+        if current
+        else 'This query found files by names TemplateFlow no longer uses, which stop '
+        'working in templateflow 27.0:'
     )
+    warn(header + '\n  ' + '\n  '.join(lines), TemplateFlowAliasWarning, stacklevel=3)
 
 
 def _to_bibtex(doi: str, template: str, timeout: float) -> str:
