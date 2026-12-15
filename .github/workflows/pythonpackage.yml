@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     outputs:
       version: ${{ steps.get_version.outputs.version }}
     steps:
@@ -59,7 +59,7 @@ jobs:
           echo "version=${THISVERSION}" >> $GITHUB_OUTPUT
 
   test-install:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: build
     strategy:
       matrix:
@@ -133,7 +133,7 @@ jobs:
         exit $?
 
   flake8:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
     - uses: actions/checkout@v4
     - name: Set up Python
