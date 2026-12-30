@@ -243,3 +243,68 @@ def test_unlisted_stub_keeps_download(tmp_path):
         report = _s3.apply_v2(home, zf)
     assert (home / 'tpl-A' / 'tpl-A_res-2_T1w.nii.gz').read_bytes() == b'downloaded'
     assert 'tpl-A/tpl-A_res-2_T1w.nii.gz' not in report.reset + report.refreshed
+
+
+def test_get_builtin_templates_distinguishes_custom(tmp_path, bundled):
+    """Built-in templates come from the Archive skeleton and exclude local custom templates."""
+    from templateflow.client import TemplateFlowClient
+
+    home = tmp_path / 'home'
+    client = TemplateFlowClient(root=home)
+
+    # Reading built-in templates does not eagerly create or index the home folder
+    assert client.get_builtin_templates() == ['A']
+    assert not home.exists()
+
+    client.cache.ensure()
+    write_files(
+        home,
+        {
+            'tpl-CustomAtlas/template_description.json': b'{"Name": "CustomAtlas"}\n',
+            'tpl-CustomAtlas/tpl-CustomAtlas_res-1_T1w.nii.gz': b'custom data',
+        },
+    )
+    client.cache._uncache()
+
+    assert client.templates() == ['A', 'CustomAtlas']
+    assert client.get_builtin_templates() == ['A']
+    assert set(client.templates()) - set(client.get_builtin_templates()) == {'CustomAtlas'}
+
+
+def test_get_builtin_templates_updates_with_published_skeleton(tmp_path, bundled, monkeypatch):
+    """Updating to a newer published v2 skeleton refreshes built-in template identifiers."""
+    from templateflow.client import TemplateFlowClient
+
+    home = tmp_path / 'home'
+    client = TemplateFlowClient(root=home)
+    client.cache.ensure()
+    assert client.get_builtin_templates() == ['A']
+
+    newer = tmp_path / 'newer.zip'
+    files = {
+        **FILES,
+        'tpl-B/template_description.json': b'{"Name": "B"}\n',
+        'tpl-B/tpl-B_res-1_T1w.nii.gz': b'B T1w',
+    }
+    checksum = write_skeleton(newer, files=files)
+    served = {
+        f'{SKEL_URL}/templateflow-skel-v2.md5': f'{checksum}\n'.encode(),
+        f'{SKEL_URL}/templateflow-skel-v2.zip': newer.read_bytes(),
+    }
+    monkeypatch.setenv('TEMPLATEFLOW_SKEL_URL', SKEL_URL)
+    monkeypatch.setattr(requests, 'get', fake_get(served))
+
+    assert client.cache.update(silent=True)
+    assert client.get_builtin_templates() == ['A', 'B']
+
+
+def test_get_builtin_templates_legacy_and_corrupt_fallback(tmp_path, bundled):
+    """Legacy homes and corrupt stored skeletons fall back to the bundled v2 skeleton."""
+    from templateflow.client import TemplateFlowClient
+
+    legacy = legacy_home(tmp_path / 'legacy')
+    assert TemplateFlowClient(root=legacy).get_builtin_templates() == ['A']
+
+    corrupt = tmp_path / 'corrupt'
+    write_files(corrupt, {'.templateflow/skeleton.zip': b'not a valid zip'})
+    assert TemplateFlowClient(root=corrupt).get_builtin_templates() == ['A']

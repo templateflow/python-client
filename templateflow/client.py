@@ -403,6 +403,28 @@ class TemplateFlowClient:
         """
         return sorted(self.get_templates(**kwargs))
 
+    def get_builtin_templates(self) -> list[str]:
+        """Return a sorted list of built-in TemplateFlow Archive template identifiers.
+
+        Built-in templates are those listed in the TemplateFlow Archive skeleton,
+        allowing callers to distinguish official Archive templates from custom
+        templates added locally under ``TEMPLATEFLOW_HOME``.
+
+        Examples
+        --------
+
+        .. testsetup::
+
+            >>> client = TemplateFlowClient()
+
+        >>> base = ['MNI152Lin', 'MNI152NLin2009cAsym', 'NKI', 'OASIS30ANTs']
+        >>> builtins = client.get_builtin_templates()
+        >>> all(t in builtins for t in base)
+        True
+
+        """
+        return sorted(self.cache.builtin_templates)
+
     def get_metadata(self, template) -> dict[str, str]:
         """
         Fetch one file from one template.

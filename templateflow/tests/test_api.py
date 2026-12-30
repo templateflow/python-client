@@ -212,3 +212,29 @@ def test_pybids_magic_get():
     # (that means, raise an AttributeError instead of a BIDSEntityError)
     with pytest.raises(AttributeError):
         _ = api.get_fieldmap
+
+
+def test_get_builtin_templates():
+    """Check built-in template discovery via templateflow.api."""
+    from zipfile import ZipFile
+
+    from templateflow.conf._s3 import STORED_SKEL, bundled_v2
+
+    builtins = api.get_builtin_templates()
+    assert isinstance(builtins, list)
+    assert builtins == sorted(builtins)
+    assert {'MNI152Lin', 'MNI152NLin2009cAsym', 'fsLR', 'fsaverage', 'onavg'} <= set(builtins)
+    assert all(not tpl.startswith('tpl-') for tpl in builtins)
+    assert not {'.templateflow', 'renames.tsv', 'templates.tsv'} & set(builtins)
+
+    stored = api._client.cache.config.root / STORED_SKEL
+    skel = stored if stored.is_file() else bundled_v2()[1]
+    with ZipFile(skel) as zf:
+        expected = sorted(
+            {
+                top.removeprefix('tpl-')
+                for name in zf.namelist()
+                if (top := name.split('/', 1)[0]).startswith('tpl-')
+            }
+        )
+    assert builtins == expected

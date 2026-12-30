@@ -42,6 +42,8 @@ while ``templateflow.api`` is only configurable through environment variables.
 
 .. autofunction:: templates
 
+.. autofunction:: get_builtin_templates
+
 .. autofunction:: get_metadata
 
 .. autofunction:: get_citations
