@@ -232,6 +232,25 @@ class TemplateFlowCache:
         return [p for p in paths if V2_ONLY_TABLES.search(p)]
 
     @cached_property
+    def builtin_templates(self) -> frozenset[str]:
+        """Template identifiers listed in the Archive's skeleton.
+
+        Reads the home's stored v2 skeleton (``.templateflow/skeleton.zip``) when
+        available, falling back to the v2 skeleton bundled with the client.
+        """
+        from zipfile import BadZipFile
+
+        from ._s3 import STORED_SKEL, bundled_v2
+
+        stored = self.config.root / STORED_SKEL
+        if stored.is_file():
+            try:
+                return _skeleton_templates(stored)
+            except (BadZipFile, OSError):
+                pass
+        return _skeleton_templates(bundled_v2()[1])
+
+    @cached_property
     def layout(self) -> BIDSLayout:
         from bids.layout.index import BIDSLayoutIndexer
 
@@ -253,6 +272,7 @@ class TemplateFlowCache:
             self.manager.install(
                 self.config.root, overwrite=self.config.autoupdate, timeout=self.config.timeout
             )
+            self._uncache()
 
     def update(
         self,
@@ -293,7 +313,7 @@ class TemplateFlowCache:
         self.manager.wipe(self.config.root)
 
     def _uncache(self) -> None:
-        for name in ('layout', 'renames', 'v2_only'):
+        for name in ('layout', 'renames', 'v2_only', 'builtin_templates'):
             self.__dict__.pop(name, None)
 
 
@@ -309,3 +329,15 @@ def _bundled_v2_member(name: str) -> str:
 
     with ZipFile(bundled_v2()[1]) as zf:
         return zf.read(name).decode() if name in zf.namelist() else ''
+
+
+def _skeleton_templates(path: Path) -> frozenset[str]:
+    """Template identifiers present in a skeleton archive."""
+    from zipfile import ZipFile
+
+    with ZipFile(path) as zf:
+        return frozenset(
+            top.removeprefix('tpl-')
+            for name in zf.namelist()
+            if (top := name.split('/', 1)[0]).startswith('tpl-') and len(top) > 4
+        )
